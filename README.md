@@ -1,4 +1,4 @@
-# iloveu300man
+# iloveyou3000man
 
 A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. The name is a nod to IRONMAN triathlon training; the app is not affiliated with IRONMAN.
 

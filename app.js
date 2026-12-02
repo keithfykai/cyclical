@@ -807,11 +807,11 @@ window.addEventListener("resize", () => drawProfile(state.routes[state.selected]
 $("#gpx").addEventListener("click", () => {
   const r = state.routes[state.selected];
   if (!r) return;
-  const name = `iloveu300man ${(r.distance / 1000).toFixed(1)} km ${MODES[r.mode].verb}`;
+  const name = `iloveyou3000man ${(r.distance / 1000).toFixed(1)} km ${MODES[r.mode].verb}`;
   const blob = new Blob([L.toGPX(name, r.samples, r.elev)], { type: "application/gpx+xml" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `iloveu300man-${r.mode}-${(r.distance / 1000).toFixed(0)}km.gpx`;
+  a.download = `iloveyou3000man-${r.mode}-${(r.distance / 1000).toFixed(0)}km.gpx`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
