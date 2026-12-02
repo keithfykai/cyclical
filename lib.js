@@ -391,6 +391,21 @@ export function weatherEmoji(text) {
 
 // ---------- Formatting & export ----------
 
+/** Parse a running pace like "5:30" (min:sec per km) or "5.5" into minutes per km. NaN if invalid. */
+export function parsePace(text) {
+  const s = String(text || "").trim();
+  const m = s.match(/^(\d{1,2}):([0-5]?\d)$/);
+  const v = m ? +m[1] + +m[2] / 60 : /^\d+(\.\d+)?$/.test(s) ? +s : NaN;
+  return v >= 2 && v <= 20 ? v : NaN;
+}
+
+/** Format minutes per km as "m:ss". */
+export function formatPace(minPerKm) {
+  let m = Math.floor(minPerKm), s = Math.round((minPerKm - m) * 60);
+  if (s === 60) { m++; s = 0; }
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 export function formatDuration(hours) {
   const m = Math.round(hours * 60);
   const h = Math.floor(m / 60);
@@ -409,7 +424,7 @@ export function toGPX(name, samples, elev) {
     })
     .join("\n      ");
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Cyclical" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="iloveu300man" xmlns="http://www.topografix.com/GPX/1/1">
   <trk>
     <name>${esc(name)}</name>
     <trkseg>

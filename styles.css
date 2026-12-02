@@ -61,9 +61,26 @@ body {
   padding-right: 14px;
   background: var(--brand); color: #fff;
 }
-.logo { width: 40px; height: 40px; flex: none; fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.logo { width: 40px; height: 44px; flex: none; }
+.logo .ribbon { fill: var(--ink); }
+.logo .disc { fill: #fff; }
+.logo .ring { fill: none; stroke: var(--brand); stroke-width: 1.5; }
+.logo text { font: 700 8.5px var(--font-ui); fill: var(--brand); letter-spacing: -0.02em; }
 .brand h1 { margin: 0; font: 700 26px/1 var(--font-ui); letter-spacing: -0.01em; }
 .brand p { margin: 3px 0 0; font-size: 13px; opacity: 0.92; }
+
+/* Ride / Run switch */
+.mode {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+}
+.mode-btn {
+  font: 600 15px var(--font-ui); color: var(--muted); background: transparent;
+  border: 0; border-radius: 999px; padding: 9px 12px; cursor: pointer;
+}
+.mode-btn:hover { color: var(--ink); }
+.mode-btn[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.field[hidden], .legend[hidden] { display: none; }
 
 /* Section cards */
 .stack { display: flex; flex-direction: column; gap: 14px; }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Finisher's medal: ribbon, disc and three marks for swim, bike and run. -->
+  <path d="M6 1h7l4 11h-7z" fill="#242428"/>
+  <path d="M26 1h-7l-4 11h7z" fill="#242428"/>
+  <circle cx="16" cy="20" r="11" fill="#fc4c02"/>
+  <circle cx="16" cy="20" r="8" fill="none" stroke="#fff" stroke-width="1.6"/>
+  <path d="M11.5 17.5h9M11.5 20.5h9M11.5 23.5h9" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

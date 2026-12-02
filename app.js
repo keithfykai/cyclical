@@ -15,7 +15,14 @@ const CLIMBS = [
   { name: "Bukit Batok", p: [103.7642, 1.3497] },
 ];
 
+// Activity settings. Runs use Mapbox's walking profile and ignore the cycling-path preference.
+const MODES = {
+  ride: { profile: "cycling", noun: "cycling", verb: "ride", floor: 3, rangeMin: 5, rangeMax: 150, def: 30, pathWeight: 0.6 },
+  run: { profile: "walking", noun: "running", verb: "run", floor: 1, rangeMin: 1, rangeMax: 50, def: 10, pathWeight: 0 },
+};
+
 const state = {
+  mode: "ride",
   start: null, end: null, pick: null,
   lines: [], segIndex: null, vertexGrid: null,
   pathsGeo: null, parkingGeo: null,
@@ -172,8 +179,8 @@ function updateHint() {
   const h = $("#pickHint");
   if (state.pick === "end") h.textContent = "Click the map to set your finish.";
   else if (state.pick === "start" || !state.start) h.textContent = "Click the map to set your start.";
-  else if (!state.end) h.textContent = "Loop ride: you finish where you start. Drag the S marker to adjust.";
-  else h.textContent = "Point-to-point ride. Clear the finish box for a loop.";
+  else if (!state.end) h.textContent = `Loop ${MODES[state.mode].verb}: you finish where you start. Drag the S marker to adjust.`;
+  else h.textContent = `Point-to-point ${MODES[state.mode].verb}. Clear the finish box for a loop.`;
 }
 function setPick(kind) {
   state.pick = kind;
@@ -268,14 +275,13 @@ function pairRange(rangeId, numId) {
 pairRange("#distR", "#dist");
 pairRange("#gainR", "#gain");
 
-// ---------- Minimum distance for point-to-point rides ----------
-// With a finish set, the target can't be shorter than the shortest cycling route between the two.
-const DIST_FLOOR = 3;
+// ---------- Minimum distance for point-to-point routes ----------
+// With a finish set, the target can't be shorter than the shortest route between the two.
 let minToken = 0;
 state.minKm = 0;
 
 function clampDistance() {
-  const min = Math.max(DIST_FLOOR, state.minKm || 0);
+  const min = Math.max(MODES[state.mode].floor, state.minKm || 0);
   const v = +$("#dist").value;
   if (!(v >= min)) { $("#dist").value = min; $("#distR").value = min; }
 }
@@ -285,24 +291,25 @@ $("#distR").addEventListener("change", clampDistance);
 async function updateMinDistance() {
   const note = $("#distNote");
   const token = ++minToken;
+  const M = MODES[state.mode];
   if (!state.start || !state.end) {
     state.minKm = 0;
-    $("#distR").min = 5; $("#dist").min = DIST_FLOOR;
+    $("#distR").min = M.rangeMin; $("#dist").min = M.floor;
     note.hidden = true;
     return;
   }
   note.hidden = false;
-  note.textContent = "Working out the shortest cycling route between your start and finish…";
+  note.textContent = `Working out the shortest ${M.noun} route between your start and finish…`;
   let km, how;
   try {
     km = (await directions([state.start, state.end])).distance / 1000;
-    how = "the shortest cycling route between your start and finish";
+    how = `the shortest ${M.noun} route between your start and finish`;
   } catch {
     km = L.haversine(state.start, state.end) / 1000;
-    how = "the straight-line distance between your start and finish (no cycling route was found)";
+    how = `the straight-line distance between your start and finish (no ${M.noun} route was found)`;
   }
-  if (token !== minToken) return; // the points changed while we were waiting
-  const min = Math.max(DIST_FLOOR, Math.ceil(km));
+  if (token !== minToken) return; // the points or activity changed while we were waiting
+  const min = Math.max(M.floor, Math.ceil(km));
   state.minKm = min;
   $("#dist").min = min;
   $("#distR").min = min;
@@ -498,9 +505,9 @@ async function elevations(samples) {
 }
 
 // ---------- Routing ----------
-async function directions(coords) {
+async function directions(coords, profile = MODES[state.mode].profile) {
   const path = coords.map((c) => `${c[0].toFixed(6)},${c[1].toFixed(6)}`).join(";");
-  const url = `https://api.mapbox.com/directions/v5/mapbox/cycling/${path}?geometries=geojson&overview=full&continue_straight=true&access_token=${TOKEN}`;
+  const url = `https://api.mapbox.com/directions/v5/mapbox/${profile}/${path}?geometries=geojson&overview=full&continue_straight=true&access_token=${TOKEN}`;
   const r = await fetch(url);
   const j = await r.json();
   if (j.code !== "Ok" || !j.routes || !j.routes.length) throw new Error(j.message || j.code || `HTTP ${r.status}`);
@@ -606,7 +613,7 @@ async function analyse(r) {
   const elev = L.smooth(elevRaw, 15);
   const { gain, loss } = L.elevationGain(elev, 5);
   return {
-    ...r, samples, elev, flags: cov.flags, coverage: cov.fraction,
+    ...r, mode: state.mode, samples, elev, flags: cov.flags, coverage: cov.fraction,
     gain, loss, retrace: L.retraceFraction(samples), distance: samples.at(-1).d,
   };
 }
@@ -616,10 +623,14 @@ $("#form").addEventListener("submit", async (e) => {
   if (!state.start) return status("Set a start point first: search for a place or click the map.", true);
   clampDistance();
   if (!state.segIndex) return status("Still loading the cycling path network. Try again in a moment.", true);
+  const M = MODES[state.mode];
+  if (state.mode === "run" && Number.isNaN(L.parsePace($("#pace").value))) {
+    return status("Enter your pace as minutes and seconds per km, for example 5:30.", true);
+  }
   const want = {
-    distance: Math.max(3, +$("#dist").value || 30) * 1000,
+    distance: Math.max(M.floor, +$("#dist").value || M.def) * 1000,
     gain: Math.max(0, +$("#gain").value || 0),
-    pathWeight: 0.6, // fixed preference for official cycling paths when ranking routes
+    pathWeight: M.pathWeight, // preference for official cycling paths when ranking (rides only)
   };
   const btn = $("#build");
   btn.disabled = true;
@@ -627,10 +638,10 @@ $("#form").addEventListener("submit", async (e) => {
     const seeds = makeSeeds(state.start, state.end, want);
     let sent = 0;
     const maxReq = seeds.reduce((a, s) => a + (s.direct ? 1 : 3), 0);
-    const tick = () => status(`Asking Mapbox for cycling routes… ${++sent} of up to ${maxReq}`);
+    const tick = () => status(`Asking Mapbox for ${M.noun} routes… ${++sent} of up to ${maxReq}`);
     const raw = (await pool(seeds.map((s) => () => runSeed(s, state.start, want, tick)), 3)).filter(Boolean);
-    if (!raw.length) throw new Error("Mapbox returned no cycling routes for these points.");
-    status("Checking cycling paths and elevation…");
+    if (!raw.length) throw new Error(`Mapbox returned no ${M.noun} routes for these points.`);
+    status("Checking elevation…");
     const analysed = await Promise.all(raw.map(analyse));
     analysed.forEach((r) => (r.score = L.scoreRoute(r, want)));
     analysed.sort((a, b) => a.score - b.score);
@@ -671,7 +682,10 @@ function altFeatures() {
 }
 function selectedFeatures() {
   const r = state.routes[state.selected];
-  return r ? { type: "FeatureCollection", features: L.flagRuns(r.samples, r.flags) } : empty();
+  if (!r) return empty();
+  // Runs are drawn in one colour: the cycling-path split only matters for rides.
+  const flags = r.mode === "run" ? r.flags.map(() => true) : r.flags;
+  return { type: "FeatureCollection", features: L.flagRuns(r.samples, flags) };
 }
 
 function selectRoute(i, fit = false) {
@@ -693,6 +707,7 @@ function selectRoute(i, fit = false) {
 
 function renderRouteList() {
   const speed = Math.max(5, +$("#speed").value || 22);
+  const pace = L.parsePace($("#pace").value) || 6;
   $("#routeList").innerHTML = "";
   state.routes.forEach((r, i) => {
     const li = document.createElement("li");
@@ -700,19 +715,56 @@ function renderRouteList() {
     btn.type = "button";
     btn.className = "route";
     btn.setAttribute("aria-pressed", i === state.selected ? "true" : "false");
+    const km = r.distance / 1000;
+    const isRun = r.mode === "run";
     const pct = Math.round(r.coverage * 100);
+    const time = isRun ? L.formatDuration((km * pace) / 60) : L.formatDuration(km / speed);
+    const extra = isRun ? `<span>at ${L.formatPace(pace)} /km</span>` : `<span>${pct}% on cycling paths</span>`;
     btn.innerHTML =
       `<span class="rank">${String.fromCharCode(65 + i)}</span>` +
-      `<span class="main">${(r.distance / 1000).toFixed(1)} km · ↑${Math.round(r.gain)} m</span>` +
-      `<span class="sub stats"><span>${L.formatDuration(r.distance / 1000 / speed)}</span><span>${pct}% on cycling paths</span>` +
-      `${r.climb ? `<span>via ${escapeHtml(r.climb)}</span>` : ""}${r.retrace > 0.15 ? `<span>${Math.round(r.retrace * 100)}% ridden twice</span>` : ""}</span>` +
-      `<span class="cov-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`;
+      `<span class="main">${km.toFixed(1)} km · ↑${Math.round(r.gain)} m</span>` +
+      `<span class="sub stats"><span>${time}</span>${extra}` +
+      `${r.climb ? `<span>via ${escapeHtml(r.climb)}</span>` : ""}${r.retrace > 0.15 ? `<span>${Math.round(r.retrace * 100)}% covered twice</span>` : ""}</span>` +
+      (isRun ? "" : `<span class="cov-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`);
     btn.addEventListener("click", () => selectRoute(i));
     li.appendChild(btn);
     $("#routeList").appendChild(li);
   });
 }
 $("#speed").addEventListener("input", () => state.routes.length && renderRouteList());
+$("#pace").addEventListener("input", () => state.routes.length && renderRouteList());
+
+// ---------- Ride / Run switch ----------
+function setMode(mode) {
+  if (mode === state.mode) return;
+  state.mode = mode;
+  const M = MODES[mode];
+  document.querySelectorAll(".mode-btn").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode ? "true" : "false"));
+  document.querySelectorAll("[data-verb]").forEach((el) => (el.textContent = M.verb));
+  $("#speedField").hidden = mode === "run";
+  $("#paceField").hidden = mode !== "run";
+  $("#legend").hidden = mode === "run";
+  // Distance range and default for this activity.
+  $("#distR").max = M.rangeMax;
+  $("#distR").min = M.rangeMin;
+  $("#dist").min = M.floor;
+  $("#dist").value = M.def;
+  $("#distR").value = M.def;
+  // Bike parking is only useful for rides; the toggle stays available.
+  $("#lyrParking").checked = mode === "ride";
+  if (map.getLayer("parking")) map.setLayoutProperty("parking", "visibility", mode === "ride" ? "visible" : "none");
+  // Routes from the other activity no longer apply.
+  state.routes = [];
+  state.selected = 0;
+  setData("alts", altFeatures());
+  setData("route", selectedFeatures());
+  $("#results").hidden = true;
+  status("");
+  updateHint();
+  updateMinDistance();
+  renderWeather();
+}
+document.querySelectorAll(".mode-btn").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
 
 function drawProfile(r) {
   const cv = $("#profile");
@@ -755,11 +807,11 @@ window.addEventListener("resize", () => drawProfile(state.routes[state.selected]
 $("#gpx").addEventListener("click", () => {
   const r = state.routes[state.selected];
   if (!r) return;
-  const name = `Cyclical ${(r.distance / 1000).toFixed(1)} km ride`;
+  const name = `iloveu300man ${(r.distance / 1000).toFixed(1)} km ${MODES[r.mode].verb}`;
   const blob = new Blob([L.toGPX(name, r.samples, r.elev)], { type: "application/gpx+xml" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `cyclical-${(r.distance / 1000).toFixed(0)}km.gpx`;
+  a.download = `iloveu300man-${r.mode}-${(r.distance / 1000).toFixed(0)}km.gpx`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);

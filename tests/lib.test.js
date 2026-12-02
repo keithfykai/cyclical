@@ -4,7 +4,7 @@ import {
   haversine, resample, buildSegmentIndex, coverage, flagRuns, retraceFraction,
   loopShape, arcShape, polyLength, solveScale, rescale, decodeTerrainRGB, lonLatToTile,
   smooth, elevationGain, scoreRoute, regionFor, areasAlong, isWet, toGPX, offsetPoint,
-  buildPointGrid, nearestPoint, trimSpurs, lineLength, weatherEmoji,
+  buildPointGrid, nearestPoint, trimSpurs, lineLength, weatherEmoji, parsePace, formatPace,
 } from "../lib.js";
 
 const S = [103.8198, 1.3521];
@@ -160,4 +160,15 @@ test("weatherEmoji covers NEA forecast wording", () => {
   assert.equal(weatherEmoji("Fair (Night)"), "🌙");
   assert.equal(weatherEmoji("Hazy"), "🌫️");
   assert.equal(weatherEmoji("Windy"), "💨");
+});
+
+test("running pace parsing and formatting", () => {
+  assert.equal(parsePace("5:30"), 5.5);
+  assert.equal(parsePace("6"), 6);
+  assert.equal(parsePace(" 4:05 "), 4 + 5 / 60);
+  assert.ok(Number.isNaN(parsePace("abc")));
+  assert.ok(Number.isNaN(parsePace("0:30")));   // faster than any human
+  assert.ok(Number.isNaN(parsePace("5:75")));
+  assert.equal(formatPace(5.5), "5:30");
+  assert.equal(formatPace(5.999), "6:00");
 });

@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Cyclical</title>
+<title>iloveu300man</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css">
@@ -12,19 +13,27 @@
 <body>
 <aside class="panel" aria-label="Route builder">
   <header class="brand">
-    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
-      <circle cx="11" cy="26" r="8"/><circle cx="29" cy="26" r="8"/>
-      <path d="M11 26l7-12h8l3 12M18 14l-2-4h-4M26 14l-4 12h-11"/>
+    <!-- Original finisher's medal for the 140.6-mile full-distance triathlon (not the IRONMAN trademark). -->
+    <svg class="logo" viewBox="0 0 40 44" aria-hidden="true">
+      <path class="ribbon" d="M9 2h8l5 13h-8zM31 2h-8l-5 13h8z"/>
+      <circle class="disc" cx="20" cy="27" r="15"/>
+      <circle class="ring" cx="20" cy="27" r="12"/>
+      <text x="20" y="30.5" text-anchor="middle">140.6</text>
     </svg>
     <div>
-      <h1>Cyclical</h1>
-      <p>Training rides on Singapore's cycling paths</p>
+      <h1>iloveu300man</h1>
+      <p>Ride and run training routes across Singapore</p>
     </div>
   </header>
 
   <form id="form" class="stack" novalidate>
+    <div class="mode" role="group" aria-label="Activity">
+      <button type="button" class="mode-btn" data-mode="ride" aria-pressed="true"><span aria-hidden="true">🚴</span> Ride</button>
+      <button type="button" class="mode-btn" data-mode="run" aria-pressed="false"><span aria-hidden="true">🏃</span> Run</button>
+    </div>
+
     <section class="card" aria-labelledby="h-where">
-      <div class="card-head"><span class="step">1</span><h2 id="h-where">Where you ride</h2></div>
+      <div class="card-head"><span class="step">1</span><h2 id="h-where">Where you <span data-verb>ride</span></h2></div>
       <div class="card-body">
         <div class="field place">
           <label for="startQ">Start</label>
@@ -71,9 +80,14 @@
           </div>
           <p class="hint">0 means any. Singapore is mostly flat, so for more climbing the builder routes through climbs like Mount Faber, South Buona Vista Road and Rifle Range Road.</p>
         </div>
-        <div class="field">
+        <div class="field" id="speedField">
           <label for="speed">Your average speed</label>
           <span class="num"><input id="speed" type="number" min="8" max="45" step="1" value="22" inputmode="numeric"> km/h</span>
+        </div>
+        <div class="field" id="paceField" hidden>
+          <label for="pace">Your average pace</label>
+          <span class="num"><input id="pace" type="text" value="6:00" inputmode="decimal" placeholder="6:00" aria-describedby="paceHint"> min/km</span>
+          <p class="hint" id="paceHint">Minutes and seconds per kilometre, for example 5:30.</p>
         </div>
       </div>
     </section>
@@ -120,7 +134,7 @@
     <div class="card-body">
       <dl class="credits">
         <dt>Map, routing and search</dt>
-        <dd><a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">Mapbox</a>: map tiles (Mapbox GL JS), Directions API (cycling profile) for routes, Search Box API for place search, Geocoding API for naming map clicks, and Terrain-RGB tiles for elevation.</dd>
+        <dd><a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">Mapbox</a>: map tiles (Mapbox GL JS), Directions API (cycling and walking profiles) for ride and run routes, Search Box API for place search, Geocoding API for naming map clicks, and Terrain-RGB tiles for elevation.</dd>
         <dt>Map data</dt>
         <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via Mapbox.</dd>
         <dt>Weather</dt>
@@ -139,7 +153,7 @@
 
 <main class="map-wrap">
   <div id="map" aria-label="Map"></div>
-  <div class="legend" aria-hidden="true">
+  <div class="legend" id="legend" aria-hidden="true">
     <span><i class="lg lg-on"></i>On cycling path</span>
     <span><i class="lg lg-off"></i>Road or other path</span>
   </div>

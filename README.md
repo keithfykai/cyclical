@@ -1,6 +1,6 @@
-# Cyclical
+# iloveu300man
 
-A web app that plans cycling training rides in Singapore from a start point, an optional finish, a target distance and an optional elevation gain.
+A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. The name is a nod to IRONMAN triathlon training; the app is not affiliated with IRONMAN.
 
 Live site: https://keithfykai.github.io/cyclical/
 
@@ -16,8 +16,8 @@ Then open http://localhost:8765. It has to be served over http; opening `index.h
 ## How routes are built
 
 1. Shaping waypoints are laid out on a circle through the start (loops) or an arc between start and finish (point-to-point). Each one is snapped to the nearest point on LTA's cycling path network (`data/cycling-paths.geojson`).
-2. Mapbox Directions (`cycling` profile) routes through them. The shape is resized and re-routed up to 3 times to land near the target distance. Out-and-back spurs at waypoints are trimmed.
-3. Each candidate is scored on distance match, elevation match, share of the ride on the official cycling network, and how much is ridden twice. The best 3 are shown.
+2. Mapbox Directions routes through them: the `cycling` profile for rides, `walking` for runs. The shape is resized and re-routed up to 3 times to land near the target distance. Out-and-back spurs at waypoints are trimmed.
+3. Each candidate is scored on distance match, elevation match, how much is covered twice, and (rides only) the share on the official cycling network. The best 3 are shown.
 4. Elevation comes from Mapbox terrain-rgb tiles at zoom 14, smoothed over about 375 m with a 5 m threshold. That was calibrated so flat East Coast Park reads near zero and a Mount Faber climb reads close to its true height. Treat totals as estimates.
 
 Weather comes from data.gov.sg: the 2-hour forecast is matched to the areas the route passes, and the 24-hour forecast to the regions it crosses.
