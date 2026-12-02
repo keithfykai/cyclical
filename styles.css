@@ -219,6 +219,26 @@ button.secondary:hover { background: var(--brand-soft); }
 }
 .card[hidden], .build[hidden] { display: none; }
 
+/* Gym button and panel on the map */
+.map-fab {
+  position: absolute; z-index: 3;
+  right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  width: 52px; height: 52px; border-radius: 50%; border: 0; cursor: pointer;
+  display: grid; place-items: center; background: var(--brand); color: #fff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.map-fab:hover { background: var(--brand-deep); }
+.map-fab[aria-expanded="true"] { background: var(--ink); color: var(--surface); }
+.map-fab svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+.gym-panel {
+  position: absolute; z-index: 3;
+  right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+  width: min(380px, calc(100% - 24px)); max-height: calc(100% - 140px); overflow-y: auto;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+.gym-panel .card-head { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.close-btn { width: 32px; height: 32px; }
+
 /* Distance minimum note */
 .dist-note { color: var(--brand-deep); font-weight: 500; }
 
@@ -271,4 +291,6 @@ button.secondary:hover { background: var(--brand-soft); }
   }
   .brand { margin-left: calc(-1 * max(12px, env(safe-area-inset-left, 0px))); margin-right: calc(-1 * max(12px, env(safe-area-inset-right, 0px))); padding: 12px 16px; }
   .legend { bottom: 8px; }
+  .map-fab { bottom: calc(48px + env(safe-area-inset-bottom, 0px)); width: 46px; height: 46px; }
+  .gym-panel { left: 8px; right: 8px; top: 8px; bottom: 102px; width: auto; max-height: none; }
 }

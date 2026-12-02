@@ -46,7 +46,7 @@ const map = new mapboxgl.Map({
   container: "map", style: styleUrl(), center: SG_CENTRE, zoom: 11.2,
   maxBounds: [[103.45, 1.1], [104.2, 1.6]],
 });
-map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
+map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-left");
 map.addControl(new mapboxgl.ScaleControl({ unit: "metric" }), "bottom-right");
 darkQuery.addEventListener("change", () => map.setStyle(styleUrl()));
 
@@ -387,7 +387,7 @@ function facilityDirections(f) {
 }
 
 function facilityLinks(f) {
-  return `<a href="${facilityDirections(f)}" target="_blank" rel="noopener">Directions ↗</a>` +
+  return `<a href="${facilityDirections(f)}" target="_blank" rel="noopener">Google Maps directions ↗</a>` +
     ` · <a href="${CROWD_URL}" target="_blank" rel="noopener">Live crowd ↗</a>`;
 }
 
@@ -442,6 +442,7 @@ function renderFacilityList(kind) {
       `<span class="addr">${escapeHtml(p.address)}, Singapore ${escapeHtml(p.postal)}</span>` +
       `<span class="go">${facilityLinks(f)}</span>`;
     li.querySelector("button").addEventListener("click", () => {
+      if (kind === "gym" && isPhone()) setGymPanel(false); // the panel covers the map on phones
       map.flyTo({ center: f.geometry.coordinates, zoom: 15 });
       facilityPopup(kind, f).addTo(map);
     });
@@ -455,6 +456,24 @@ function renderFacilityList(kind) {
 }
 function renderFacilities() { renderFacilityList("pool"); renderFacilityList("gym"); }
 $("#gymMore").addEventListener("click", () => { state.gymShowAll = !state.gymShowAll; renderFacilityList("gym"); });
+
+// The dumbbell button on the map opens the gym panel and shows gym pins.
+const isPhone = () => window.matchMedia("(max-width: 760px)").matches;
+function setGymPanel(open) {
+  $("#gymPanel").hidden = !open;
+  $("#gymBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  $("#gymBtn").setAttribute("aria-label", open ? "Hide ActiveSG gyms" : "Show ActiveSG gyms");
+  if (open) {
+    $("#lyrGyms").checked = true;
+    renderFacilityMarkers("gym");
+    renderFacilityList("gym");
+  }
+}
+$("#gymBtn").addEventListener("click", () => setGymPanel($("#gymPanel").hidden));
+$("#gymClose").addEventListener("click", () => { setGymPanel(false); $("#gymBtn").focus(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#gymPanel").hidden) { setGymPanel(false); $("#gymBtn").focus(); }
+});
 
 // ---------- Weather (data.gov.sg) ----------
 async function wxFetch(path) {
