@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cyclical</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<aside class="panel" aria-label="Route builder">
+  <header class="brand">
+    <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <circle cx="11" cy="26" r="8"/><circle cx="29" cy="26" r="8"/>
+      <path d="M11 26l7-12h8l3 12M18 14l-2-4h-4M26 14l-4 12h-11"/>
+    </svg>
+    <div>
+      <h1>Cyclical</h1>
+      <p>Training rides on Singapore's cycling paths</p>
+    </div>
+  </header>
+
+  <form id="form" class="stack" novalidate>
+    <section class="card" aria-labelledby="h-where">
+      <div class="card-head"><span class="step">1</span><h2 id="h-where">Where you ride</h2></div>
+      <div class="card-body">
+        <div class="field place">
+          <label for="startQ">Start</label>
+          <div class="place-row">
+            <span class="pin pin-start" aria-hidden="true">S</span>
+            <input id="startQ" type="search" autocomplete="off" placeholder="Search a place or click the map">
+            <button type="button" class="icon-btn" id="locate" title="Use my location" aria-label="Use my location">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+            </button>
+          </div>
+          <ul class="suggest" id="startList" role="listbox" hidden></ul>
+        </div>
+        <div class="field place">
+          <label for="endQ">Finish <span class="opt">optional</span></label>
+          <div class="place-row">
+            <span class="pin pin-end" aria-hidden="true">F</span>
+            <input id="endQ" type="search" autocomplete="off" placeholder="Leave empty to finish at the start">
+            <button type="button" class="icon-btn" id="pickEnd" title="Pick finish on the map" aria-label="Pick finish on the map">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 1 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></svg>
+            </button>
+          </div>
+          <ul class="suggest" id="endList" role="listbox" hidden></ul>
+        </div>
+        <p class="hint" id="pickHint">Click the map to set your start.</p>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-target">
+      <div class="card-head"><span class="step">2</span><h2 id="h-target">Training target</h2></div>
+      <div class="card-body">
+        <div class="field">
+          <label for="dist">Distance</label>
+          <div class="range-row">
+            <input id="distR" type="range" min="5" max="150" step="1" value="30" aria-label="Distance slider">
+            <span class="num"><input id="dist" type="number" min="3" max="200" step="1" value="30" inputmode="numeric"> km</span>
+          </div>
+          <p class="hint dist-note" id="distNote" hidden></p>
+        </div>
+        <div class="field">
+          <label for="gain">Elevation gain</label>
+          <div class="range-row">
+            <input id="gainR" type="range" min="0" max="1000" step="10" value="0" aria-label="Elevation gain slider">
+            <span class="num"><input id="gain" type="number" min="0" max="2000" step="10" value="0" inputmode="numeric"> m</span>
+          </div>
+          <p class="hint">0 means any. Singapore is mostly flat, so for more climbing the builder routes through climbs like Mount Faber, South Buona Vista Road and Rifle Range Road.</p>
+        </div>
+        <div class="field">
+          <label for="speed">Your average speed</label>
+          <span class="num"><input id="speed" type="number" min="8" max="45" step="1" value="22" inputmode="numeric"> km/h</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="build">
+      <button type="submit" class="primary" id="build">Build routes</button>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </div>
+  </form>
+
+  <section class="card" id="results" hidden aria-labelledby="h-routes">
+    <div class="card-head"><span class="step">3</span><h2 id="h-routes">Your routes</h2></div>
+    <div class="card-body">
+      <div class="banner" id="wetBanner" hidden></div>
+      <ol class="routes" id="routeList"></ol>
+      <div class="sub-head"><h3>Elevation</h3><span id="profileMeta" class="meta"></span></div>
+      <canvas id="profile" height="120" aria-label="Elevation profile of the selected route"></canvas>
+      <button type="button" class="secondary" id="gpx">Download GPX</button>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-wx">
+    <div class="card-head"><span class="step icon" aria-hidden="true" id="wxHeadIcon">⛅</span><h2 id="h-wx">Weather</h2><span class="meta" id="wxUpdated"></span></div>
+    <div class="card-body">
+      <div id="wxNow" class="wx-now"></div>
+      <div id="wxAlong"></div>
+      <div id="wx24"></div>
+      <p class="source">Forecasts from <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a> (NEA). They refresh every 10 minutes.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-layers">
+    <div class="card-head"><span class="step icon" aria-hidden="true">🗺️</span><h2 id="h-layers">Map layers</h2></div>
+    <div class="card-body">
+      <label class="toggle"><input type="checkbox" id="lyrPaths" checked> <span class="swatch sw-path"></span> Cycling path network</label>
+      <label class="toggle"><input type="checkbox" id="lyrParking" checked> <span class="swatch sw-park"></span> Bicycle parking</label>
+      <label class="toggle"><input type="checkbox" id="lyrWx" checked> <span class="swatch sw-wx">⛅</span> 2-hour forecast by area</label>
+      <p class="hint" id="parkingNote"></p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-credits">
+    <div class="card-head"><span class="step icon" aria-hidden="true">📚</span><h2 id="h-credits">Data and credits</h2></div>
+    <div class="card-body">
+      <dl class="credits">
+        <dt>Map, routing and search</dt>
+        <dd><a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">Mapbox</a>: map tiles (Mapbox GL JS), Directions API (cycling profile) for routes, Search Box API for place search, Geocoding API for naming map clicks, and Terrain-RGB tiles for elevation.</dd>
+        <dt>Map data</dt>
+        <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via Mapbox.</dd>
+        <dt>Weather</dt>
+        <dd>2-hour and 24-hour weather forecasts from the National Environment Agency (NEA), accessed through the <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a> real-time API.</dd>
+        <dt>Cycling paths</dt>
+        <dd>Cycling Path Network dataset, maintained by the Land Transport Authority (LTA).</dd>
+        <dt>Bicycle parking</dt>
+        <dd>Bicycle Parking records from <a href="https://datamall.lta.gov.sg" target="_blank" rel="noopener">LTA DataMall</a> (BicycleParkingv2).</dd>
+        <dt>Fonts</dt>
+        <dd>IBM Plex Sans and IBM Plex Mono, served by Google Fonts.</dd>
+      </dl>
+      <p class="hint">Contains information from data.gov.sg and LTA DataMall, used under the terms of the Singapore Open Data Licence. Routes are suggestions: check road conditions and rules before you ride.</p>
+    </div>
+  </section>
+</aside>
+
+<main class="map-wrap">
+  <div id="map" aria-label="Map"></div>
+  <div class="legend" aria-hidden="true">
+    <span><i class="lg lg-on"></i>On cycling path</span>
+    <span><i class="lg lg-off"></i>Road or other path</span>
+  </div>
+</main>
+
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
