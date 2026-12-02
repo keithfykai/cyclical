@@ -648,46 +648,6 @@ function snap(p, maxDist) {
   return L.nearestPoint(state.vertexGrid, p, maxDist) || L.nearestPoint(state.vertexGrid, p, 5000) || p;
 }
 
-/** Candidate shapes. Each has a waypoint generator taking a scale in metres. */
-function makeSeeds(start, end, want) {
-  const seeds = [];
-  const isLoop = !end || L.haversine(start, end) < 250;
-  const offset = Math.random() * 60;
-  if (isLoop) {
-    const n = want.distance < 15000 ? 3 : want.distance < 60000 ? 4 : 5;
-    for (let k = 0; k < 6; k++) {
-      const b = (offset + k * 60) % 360, cw = k % 2 === 0;
-      seeds.push({ label: "Loop", shape: (s) => L.loopShape(start, s, b, n, cw), end: start, hill: want.gain > 0 && k % 2 === 1 });
-    }
-  } else {
-    const direct = L.haversine(start, end);
-    if (want.distance < direct * 1.3) {
-      seeds.push({ label: "Direct", shape: () => [], end, direct: true });
-    }
-    if (want.distance > direct * 1.2) {
-      for (const side of [1, -1]) {
-        for (const n of [2, 3]) {
-          seeds.push({ label: "Detour", shape: (s) => L.arcShape(start, end, s, n, side), end, hill: want.gain > 0 && n === 3 });
-        }
-      }
-    }
-  }
-  return seeds;
-}
-
-function addClimb(wps, want) {
-  if (!wps.length) return { wps, climb: null };
-  const cx = wps.reduce((a, p) => a + p[0], 0) / wps.length, cy = wps.reduce((a, p) => a + p[1], 0) / wps.length;
-  const reach = Math.max(3000, want.distance / 3);
-  const near = CLIMBS.map((c) => ({ c, d: L.haversine(c.p, [cx, cy]) })).filter((x) => x.d < reach).sort((a, b) => a.d - b.d)[0];
-  if (!near) return { wps, climb: null };
-  let bi = 0, bd = Infinity;
-  wps.forEach((w, i) => { const d = L.haversine(w, near.c.p); if (d < bd) { bd = d; bi = i; } });
-  const out = wps.slice();
-  out[bi] = near.c.p;
-  return { wps: out, climb: near.c.name };
-}
-
 async function runSeed(seed, start, want, onRequest) {
   if (seed.direct) {
     onRequest();
@@ -700,7 +660,7 @@ async function runSeed(seed, start, want, onRequest) {
   for (let attempt = 0; attempt < 3; attempt++) {
     let wps = seed.shape(scale).map((p) => snap(p, Math.max(300, scale * 0.15)));
     let climb = null;
-    if (seed.hill) ({ wps, climb } = addClimb(wps, want));
+    if (seed.hill) ({ wps, climb } = L.addClimb(wps, want, CLIMBS));
     onRequest();
     let r;
     try { r = await directions([start, ...wps, seed.end]); } catch {
@@ -759,7 +719,7 @@ $("#form").addEventListener("submit", async (e) => {
   const btn = $("#build");
   btn.disabled = true;
   try {
-    const seeds = makeSeeds(state.start, state.end, want);
+    const seeds = L.makeSeeds(state.start, state.end, want);
     let sent = 0;
     const maxReq = seeds.reduce((a, s) => a + (s.direct ? 1 : 3), 0);
     const tick = () => status(`Asking Mapbox for ${M.noun} routes… ${++sent} of up to ${maxReq}`);
