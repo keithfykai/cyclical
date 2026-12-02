@@ -305,6 +305,24 @@ export function smooth(values, window = 5) {
   });
 }
 
+/**
+ * Fill non-finite values: gaps between known values are interpolated linearly, and gaps at
+ * either end take the nearest known value. Returns null when there are no known values.
+ */
+export function fillGaps(values) {
+  const known = [];
+  values.forEach((v, i) => { if (Number.isFinite(v)) known.push(i); });
+  if (!known.length) return null;
+  const out = values.slice();
+  for (let i = 0; i < known[0]; i++) out[i] = values[known[0]];
+  for (let i = known.at(-1) + 1; i < values.length; i++) out[i] = values[known.at(-1)];
+  for (let k = 1; k < known.length; k++) {
+    const a = known[k - 1], b = known[k];
+    for (let i = a + 1; i < b; i++) out[i] = values[a] + ((values[b] - values[a]) * (i - a)) / (b - a);
+  }
+  return out;
+}
+
 /** Climb and descent with a hysteresis threshold so sensor-style noise is not counted. */
 export function elevationGain(elev, threshold = 3) {
   let gain = 0, loss = 0;
