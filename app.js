@@ -238,7 +238,9 @@ function wireSearch(kind) {
   const input = kind === "start" ? $("#startQ") : $("#endQ");
   const list = kind === "start" ? $("#startList") : $("#endList");
   let timer = 0, items = [], active = -1;
-  const close = () => { list.hidden = true; active = -1; };
+  // Only the newest search may fill the list: replies can arrive out of order.
+  const search = L.latestOnly(geocode);
+  const close = () => { search.cancel(); list.hidden = true; active = -1; };
   const choose = (it) => { setPlace(kind, it.p, it.name); map.flyTo({ center: it.p, zoom: 14 }); close(); };
   const render = () => {
     list.innerHTML = "";
@@ -260,7 +262,11 @@ function wireSearch(kind) {
       if (kind === "end") setPlace("end", null);
       return;
     }
-    timer = setTimeout(async () => { items = await geocode(q); active = -1; render(); }, 250);
+    timer = setTimeout(async () => {
+      const r = await search(q);
+      if (!r.current) return;
+      items = r.value; active = -1; render();
+    }, 250);
   });
   input.addEventListener("keydown", (e) => {
     if (list.hidden) return;
