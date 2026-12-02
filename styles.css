@@ -209,7 +209,9 @@ button.secondary:hover { background: var(--brand-soft); }
 .pool button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .pool .dist { font: 600 13px var(--font-data); color: var(--brand); white-space: nowrap; }
 .pool .addr { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
-.pool .go { grid-column: 1 / -1; font-size: 13px; color: var(--brand-deep); }
+.pool .go { grid-column: 1 / -1; font-size: 13px; }
+.pool .go a { color: var(--brand-deep); }
+.chip-gym { border-color: var(--ink); }
 .pool-chip {
   display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
   background: var(--surface); border: 2px solid var(--brand); font-size: 16px; cursor: pointer;

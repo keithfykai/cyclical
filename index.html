@@ -104,7 +104,7 @@
     <div class="card-body">
       <p class="hint" id="poolHint">Set your location to sort pools by distance.</p>
       <ol class="pools" id="poolList"></ol>
-      <p class="hint">ActiveSG venues with a public pool. Check opening hours and lane availability with ActiveSG before you go.</p>
+      <p class="hint">Public ActiveSG pools. For live crowd levels, use ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>.</p>
     </div>
   </section>
 
@@ -116,6 +116,16 @@
       <div class="sub-head"><h3>Elevation</h3><span id="profileMeta" class="meta"></span></div>
       <canvas id="profile" height="120" aria-label="Elevation profile of the selected route"></canvas>
       <button type="button" class="secondary" id="gpx">Download GPX</button>
+    </div>
+  </section>
+
+  <section class="card" id="gymsCard" aria-labelledby="h-gyms">
+    <div class="card-head"><span class="step icon" aria-hidden="true">🏋️</span><h2 id="h-gyms">ActiveSG gyms</h2><span class="meta" id="gymCount"></span></div>
+    <div class="card-body">
+      <p class="hint" id="gymHint">Set your start point to sort gyms by distance.</p>
+      <ol class="pools" id="gymList"></ol>
+      <button type="button" class="secondary" id="gymMore" hidden>Show all gyms</button>
+      <p class="hint">Live crowd levels are on ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>. ActiveSG doesn't publish them as open data, so this app links there instead of showing the numbers.</p>
     </div>
   </section>
 
@@ -135,6 +145,7 @@
       <label class="toggle"><input type="checkbox" id="lyrPaths" checked> <span class="swatch sw-path"></span> Cycling path network</label>
       <label class="toggle"><input type="checkbox" id="lyrParking" checked> <span class="swatch sw-park"></span> Bicycle parking</label>
       <label class="toggle"><input type="checkbox" id="lyrPools"> <span class="swatch sw-wx">🏊</span> Public swimming pools</label>
+      <label class="toggle"><input type="checkbox" id="lyrGyms"> <span class="swatch sw-wx">🏋️</span> ActiveSG gyms</label>
       <label class="toggle"><input type="checkbox" id="lyrWx" checked> <span class="swatch sw-wx">⛅</span> 2-hour forecast by area</label>
       <p class="hint" id="parkingNote"></p>
     </div>
@@ -154,8 +165,8 @@
         <dd>Cycling Path Network dataset, maintained by the Land Transport Authority (LTA).</dd>
         <dt>Bicycle parking</dt>
         <dd>Bicycle Parking records from <a href="https://datamall.lta.gov.sg" target="_blank" rel="noopener">LTA DataMall</a> (BicycleParkingv2).</dd>
-        <dt>Swimming pools</dt>
-        <dd>Venues from the SportSG Sport Facilities dataset (Sport Singapore) on <a href="https://data.gov.sg/collections/1631/view" target="_blank" rel="noopener">data.gov.sg</a>. Which venues have a pool was checked against <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.</dd>
+        <dt>Swimming pools and gyms</dt>
+        <dd>Facility list from ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>. Locations and addresses from the SportSG Sport Facilities dataset (Sport Singapore) on <a href="https://data.gov.sg/collections/1631/view" target="_blank" rel="noopener">data.gov.sg</a>, plus Mapbox search for Punggol.</dd>
         <dt>Fonts</dt>
         <dd>IBM Plex Sans and IBM Plex Mono, served by Google Fonts.</dd>
       </dl>

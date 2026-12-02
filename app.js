@@ -174,7 +174,7 @@ function setPlace(kind, p, label) {
   if (!label) reverseGeocode(p).then((name) => { if (name && state[kind] === p) input.value = name; });
   updateHint();
   updateMinDistance();
-  if (kind === "start") { renderNow(); renderPools(); }
+  if (kind === "start") { renderNow(); renderFacilities(); }
 }
 
 function updateHint() {
@@ -360,55 +360,79 @@ async function loadData() {
     `For island-wide racks, use the LTA DataMall <a href="https://datamall.lta.gov.sg/content/datamall/en/dynamic-data.html" target="_blank" rel="noopener">Bicycle Parking API</a>, which needs a DataMall account key.`;
 }
 
-// ---------- Swimming pools ----------
-const poolMarkers = [];
-async function loadPools() {
-  state.poolsGeo = await fetch("data/swimming-pools.geojson").then((r) => r.json());
-  $("#poolCount").textContent = `${state.poolsGeo.features.length} pools`;
-  renderPoolMarkers();
-  renderPools();
+// ---------- ActiveSG pools and gyms ----------
+// Locations only: ActiveSG's live crowd levels sit behind bot protection with no open feed,
+// so each facility links to ActiveSG's own crowd page instead.
+const CROWD_URL = "https://activesg.gov.sg/gym-pool-crowd";
+const FACILITIES = {
+  pool: { file: "data/swimming-pools.geojson", emoji: "🏊", noun: "pools", list: "#poolList", hint: "#poolHint", count: "#poolCount", toggle: "#lyrPools", limit: Infinity },
+  gym: { file: "data/gyms.geojson", emoji: "🏋️", noun: "gyms", list: "#gymList", hint: "#gymHint", count: "#gymCount", toggle: "#lyrGyms", limit: 5 },
+};
+state.facilities = { pool: null, gym: null };
+state.gymShowAll = false;
+const facilityMarkers = { pool: [], gym: [] };
+
+async function loadFacilities(kind) {
+  const F = FACILITIES[kind];
+  state.facilities[kind] = await fetch(F.file).then((r) => r.json());
+  $(F.count).textContent = `${state.facilities[kind].features.length} ${F.noun}`;
+  renderFacilityMarkers(kind);
+  renderFacilityList(kind);
 }
 
-function poolDirections(f) {
+function facilityDirections(f) {
   const [lng, lat] = f.geometry.coordinates;
   const origin = state.start ? `&origin=${state.start[1].toFixed(6)},${state.start[0].toFixed(6)}` : "";
   return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}${origin}`;
 }
 
-function poolPopup(f) {
+function facilityLinks(f) {
+  return `<a href="${facilityDirections(f)}" target="_blank" rel="noopener">Directions ↗</a>` +
+    ` · <a href="${CROWD_URL}" target="_blank" rel="noopener">Live crowd ↗</a>`;
+}
+
+function facilityPopup(kind, f) {
   const p = f.properties;
   const d = state.start ? ` · ${(L.haversine(state.start, f.geometry.coordinates) / 1000).toFixed(1)} km away` : "";
-  const venue = p.venue && p.venue !== p.name ? `<br>at ${escapeHtml(p.venue)}` : "";
   return new mapboxgl.Popup({ offset: 18 })
     .setLngLat(f.geometry.coordinates)
-    .setHTML(`<strong>🏊 ${escapeHtml(p.name)}</strong>${escapeHtml(p.address)}, Singapore ${escapeHtml(p.postal)}${venue}${d}` +
-      `<br><a href="${poolDirections(f)}" target="_blank" rel="noopener">Directions</a>`);
+    .setHTML(`<strong>${FACILITIES[kind].emoji} ${escapeHtml(p.name)}</strong>` +
+      `${escapeHtml(p.address)}, Singapore ${escapeHtml(p.postal)}${d}<br>${facilityLinks(f)}`);
 }
 
-function renderPoolMarkers() {
-  poolMarkers.splice(0).forEach((m) => m.remove());
-  if (!state.poolsGeo || !$("#lyrPools").checked) return;
-  for (const f of state.poolsGeo.features) {
+function renderFacilityMarkers(kind) {
+  const F = FACILITIES[kind];
+  facilityMarkers[kind].splice(0).forEach((m) => m.remove());
+  if (!state.facilities[kind] || !$(F.toggle).checked) return;
+  for (const f of state.facilities[kind].features) {
     const el = document.createElement("div");
-    el.className = "pool-chip";
+    el.className = `pool-chip chip-${kind}`;
     el.title = f.properties.name;
-    el.textContent = "🏊";
-    el.addEventListener("click", (e) => { e.stopPropagation(); poolPopup(f).addTo(map); });
-    poolMarkers.push(new mapboxgl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map));
+    el.textContent = F.emoji;
+    el.addEventListener("click", (e) => { e.stopPropagation(); facilityPopup(kind, f).addTo(map); });
+    // Gyms and pools often share a sports centre: nudge gym pins so both stay clickable.
+    const offset = kind === "gym" ? [14, -14] : [0, 0];
+    facilityMarkers[kind].push(new mapboxgl.Marker({ element: el, offset }).setLngLat(f.geometry.coordinates).addTo(map));
   }
 }
-$("#lyrPools").addEventListener("change", renderPoolMarkers);
+for (const kind of Object.keys(FACILITIES)) {
+  $(FACILITIES[kind].toggle).addEventListener("change", () => renderFacilityMarkers(kind));
+}
 
-function renderPools() {
-  if (!state.poolsGeo) return;
-  const list = $("#poolList");
-  const feats = state.poolsGeo.features.map((f) => ({ f, d: state.start ? L.haversine(state.start, f.geometry.coordinates) : null }));
+function renderFacilityList(kind) {
+  const F = FACILITIES[kind];
+  const geo = state.facilities[kind];
+  if (!geo) return;
+  const feats = geo.features.map((f) => ({ f, d: state.start ? L.haversine(state.start, f.geometry.coordinates) : null }));
   if (state.start) feats.sort((a, b) => a.d - b.d);
-  $("#poolHint").textContent = state.start
-    ? "Nearest first, by straight-line distance from your location."
-    : "Set your location to sort pools by distance.";
+  const where = state.mode === "swim" ? "your location" : "your start point";
+  $(F.hint).textContent = state.start
+    ? `Nearest first, by straight-line distance from ${where}.`
+    : `Set ${where} to sort ${F.noun} by distance.`;
+  const limit = kind === "gym" && !state.gymShowAll ? F.limit : Infinity;
+  const list = $(F.list);
   list.innerHTML = "";
-  feats.forEach(({ f, d }) => {
+  feats.slice(0, limit).forEach(({ f, d }) => {
     const p = f.properties;
     const li = document.createElement("li");
     li.className = "pool";
@@ -416,14 +440,21 @@ function renderPools() {
       `<button type="button">${escapeHtml(p.name)}</button>` +
       `<span class="dist">${d === null ? "" : `${(d / 1000).toFixed(1)} km`}</span>` +
       `<span class="addr">${escapeHtml(p.address)}, Singapore ${escapeHtml(p.postal)}</span>` +
-      `<a class="go" href="${poolDirections(f)}" target="_blank" rel="noopener">Directions ↗</a>`;
+      `<span class="go">${facilityLinks(f)}</span>`;
     li.querySelector("button").addEventListener("click", () => {
       map.flyTo({ center: f.geometry.coordinates, zoom: 15 });
-      poolPopup(f).addTo(map);
+      facilityPopup(kind, f).addTo(map);
     });
     list.appendChild(li);
   });
+  if (kind === "gym") {
+    const more = $("#gymMore");
+    more.hidden = geo.features.length <= F.limit;
+    more.textContent = state.gymShowAll ? `Show nearest ${F.limit}` : `Show all ${geo.features.length} gyms`;
+  }
 }
+function renderFacilities() { renderFacilityList("pool"); renderFacilityList("gym"); }
+$("#gymMore").addEventListener("click", () => { state.gymShowAll = !state.gymShowAll; renderFacilityList("gym"); });
 
 // ---------- Weather (data.gov.sg) ----------
 async function wxFetch(path) {
@@ -839,8 +870,8 @@ function setMode(mode) {
   $("#lyrParking").checked = mode === "ride";
   if (map.getLayer("parking")) map.setLayoutProperty("parking", "visibility", mode === "ride" ? "visible" : "none");
   $("#lyrPools").checked = swim;
-  renderPoolMarkers();
-  renderPools();
+  renderFacilityMarkers("pool");
+  renderFacilities();
   // Routes from the other activity no longer apply.
   state.routes = [];
   state.selected = 0;
@@ -912,6 +943,7 @@ function escapeHtml(s) {
 // ---------- Boot ----------
 updateHint();
 loadData().catch((err) => status(`Could not load the cycling path data: ${err.message}`, true));
-loadPools().catch((err) => ($("#poolHint").textContent = `Could not load the pool list: ${err.message}`));
+loadFacilities("pool").catch((err) => ($("#poolHint").textContent = `Could not load the pool list: ${err.message}`));
+loadFacilities("gym").catch((err) => ($("#gymHint").textContent = `Could not load the gym list: ${err.message}`));
 loadWeather().catch((err) => renderWeather([err.message]));
 setInterval(() => loadWeather().catch(() => {}), 10 * 60 * 1000);

@@ -1,6 +1,6 @@
 # iloveyou3000man
 
-A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. Swim mode lists the nearest public swimming pools. The name is a nod to IRONMAN triathlon training; the app is not affiliated with IRONMAN.
+A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. Swim mode lists the nearest public swimming pools, and a separate section lists ActiveSG gyms. The name is a nod to IRONMAN triathlon training; the app is not affiliated with IRONMAN.
 
 Live site: https://keithfykai.github.io/cyclical/
 
@@ -33,9 +33,15 @@ Weather comes from data.gov.sg: the 2-hour forecast is matched to the areas the 
 python3 scripts/prepare_data.py CyclingPathNetworkGEOJSON.geojson BicycleParking.json BicycleParking.xml
 ```
 
-## Swimming pools
+## Swimming pools and gyms
 
-`data/swimming-pools.geojson` is built by `scripts/prepare_pools.py` from the SportSG Sport Facilities dataset on data.gov.sg (collection 1631). That dataset has no "has a pool" field, so a venue counts when its name says so, or when OpenStreetMap maps a public pool (or a named "... Swimming Complex") next to it. See the script for the exact rules and how to refresh the inputs.
+`data/swimming-pools.geojson` and `data/gyms.geojson` are built by `scripts/prepare_facilities.py`:
+
+- The facility names come from ActiveSG's gym and pool crowd page, saved in `scripts/activesg_facilities.json` (26 pools and 31 gyms on 2 Dec 2026).
+- Locations and addresses come from the SportSG Sport Facilities dataset on data.gov.sg (collection 1631). Punggol isn't in that dataset, so its coordinates came from Mapbox search.
+- The script stops with an error if any facility can't be matched to a location.
+
+Live crowd levels aren't shown in the app. ActiveSG's crowd numbers come from an internal endpoint behind bot protection, with no open feed or cross-site access, so each pool and gym links to ActiveSG's crowd page instead.
 
 ## Known limits
 
