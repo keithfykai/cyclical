@@ -1,6 +1,6 @@
 # iloveyou3000man
 
-A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. The name is a nod to IRONMAN triathlon training; the app is not affiliated with IRONMAN.
+A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. Swim mode lists the nearest public swimming pools. The name is a nod to IRONMAN triathlon training; the app is not affiliated with IRONMAN.
 
 Live site: https://keithfykai.github.io/cyclical/
 
@@ -32,6 +32,10 @@ Weather comes from data.gov.sg: the 2-hour forecast is matched to the areas the 
 ```bash
 python3 scripts/prepare_data.py CyclingPathNetworkGEOJSON.geojson BicycleParking.json BicycleParking.xml
 ```
+
+## Swimming pools
+
+`data/swimming-pools.geojson` is built by `scripts/prepare_pools.py` from the SportSG Sport Facilities dataset on data.gov.sg (collection 1631). That dataset has no "has a pool" field, so a venue counts when its name says so, or when OpenStreetMap maps a public pool (or a named "... Swimming Complex") next to it. See the script for the exact rules and how to refresh the inputs.
 
 ## Known limits
 

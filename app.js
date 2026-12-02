@@ -19,6 +19,8 @@ const CLIMBS = [
 const MODES = {
   ride: { profile: "cycling", noun: "cycling", verb: "ride", floor: 3, rangeMin: 5, rangeMax: 150, def: 30, pathWeight: 0.6 },
   run: { profile: "walking", noun: "running", verb: "run", floor: 1, rangeMin: 1, rangeMax: 50, def: 10, pathWeight: 0 },
+  // Swim mode is a pool finder: no route building.
+  swim: { profile: null, noun: "swimming", verb: "swim" },
 };
 
 const state = {
@@ -172,11 +174,17 @@ function setPlace(kind, p, label) {
   if (!label) reverseGeocode(p).then((name) => { if (name && state[kind] === p) input.value = name; });
   updateHint();
   updateMinDistance();
-  if (kind === "start") renderNow();
+  if (kind === "start") { renderNow(); renderPools(); }
 }
 
 function updateHint() {
   const h = $("#pickHint");
+  if (state.mode === "swim") {
+    h.textContent = state.start
+      ? "Pools are sorted by straight-line distance from here. Drag the S marker to move."
+      : "Search a place, click the map or use your location to find the nearest pools.";
+    return;
+  }
   if (state.pick === "end") h.textContent = "Click the map to set your finish.";
   else if (state.pick === "start" || !state.start) h.textContent = "Click the map to set your start.";
   else if (!state.end) h.textContent = `Loop ${MODES[state.mode].verb}: you finish where you start. Drag the S marker to adjust.`;
@@ -292,6 +300,7 @@ async function updateMinDistance() {
   const note = $("#distNote");
   const token = ++minToken;
   const M = MODES[state.mode];
+  if (state.mode === "swim") { note.hidden = true; return; }
   if (!state.start || !state.end) {
     state.minKm = 0;
     $("#distR").min = M.rangeMin; $("#dist").min = M.floor;
@@ -349,6 +358,71 @@ async function loadData() {
   $("#parkingNote").innerHTML =
     `Bicycle parking shows the ${n} sites in the file you supplied, all around Hillview and Bukit Panjang. ` +
     `For island-wide racks, use the LTA DataMall <a href="https://datamall.lta.gov.sg/content/datamall/en/dynamic-data.html" target="_blank" rel="noopener">Bicycle Parking API</a>, which needs a DataMall account key.`;
+}
+
+// ---------- Swimming pools ----------
+const poolMarkers = [];
+async function loadPools() {
+  state.poolsGeo = await fetch("data/swimming-pools.geojson").then((r) => r.json());
+  $("#poolCount").textContent = `${state.poolsGeo.features.length} pools`;
+  renderPoolMarkers();
+  renderPools();
+}
+
+function poolDirections(f) {
+  const [lng, lat] = f.geometry.coordinates;
+  const origin = state.start ? `&origin=${state.start[1].toFixed(6)},${state.start[0].toFixed(6)}` : "";
+  return `https://www.google.com/maps/dir/?api=1&destination=${lat.toFixed(6)},${lng.toFixed(6)}${origin}`;
+}
+
+function poolPopup(f) {
+  const p = f.properties;
+  const d = state.start ? ` · ${(L.haversine(state.start, f.geometry.coordinates) / 1000).toFixed(1)} km away` : "";
+  const venue = p.venue && p.venue !== p.name ? `<br>at ${escapeHtml(p.venue)}` : "";
+  return new mapboxgl.Popup({ offset: 18 })
+    .setLngLat(f.geometry.coordinates)
+    .setHTML(`<strong>🏊 ${escapeHtml(p.name)}</strong>${escapeHtml(p.address)}, Singapore ${escapeHtml(p.postal)}${venue}${d}` +
+      `<br><a href="${poolDirections(f)}" target="_blank" rel="noopener">Directions</a>`);
+}
+
+function renderPoolMarkers() {
+  poolMarkers.splice(0).forEach((m) => m.remove());
+  if (!state.poolsGeo || !$("#lyrPools").checked) return;
+  for (const f of state.poolsGeo.features) {
+    const el = document.createElement("div");
+    el.className = "pool-chip";
+    el.title = f.properties.name;
+    el.textContent = "🏊";
+    el.addEventListener("click", (e) => { e.stopPropagation(); poolPopup(f).addTo(map); });
+    poolMarkers.push(new mapboxgl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map));
+  }
+}
+$("#lyrPools").addEventListener("change", renderPoolMarkers);
+
+function renderPools() {
+  if (!state.poolsGeo) return;
+  const list = $("#poolList");
+  const feats = state.poolsGeo.features.map((f) => ({ f, d: state.start ? L.haversine(state.start, f.geometry.coordinates) : null }));
+  if (state.start) feats.sort((a, b) => a.d - b.d);
+  $("#poolHint").textContent = state.start
+    ? "Nearest first, by straight-line distance from your location."
+    : "Set your location to sort pools by distance.";
+  list.innerHTML = "";
+  feats.forEach(({ f, d }) => {
+    const p = f.properties;
+    const li = document.createElement("li");
+    li.className = "pool";
+    li.innerHTML =
+      `<button type="button">${escapeHtml(p.name)}</button>` +
+      `<span class="dist">${d === null ? "" : `${(d / 1000).toFixed(1)} km`}</span>` +
+      `<span class="addr">${escapeHtml(p.address)}, Singapore ${escapeHtml(p.postal)}</span>` +
+      `<a class="go" href="${poolDirections(f)}" target="_blank" rel="noopener">Directions ↗</a>`;
+    li.querySelector("button").addEventListener("click", () => {
+      map.flyTo({ center: f.geometry.coordinates, zoom: 15 });
+      poolPopup(f).addTo(map);
+    });
+    list.appendChild(li);
+  });
 }
 
 // ---------- Weather (data.gov.sg) ----------
@@ -741,18 +815,32 @@ function setMode(mode) {
   const M = MODES[mode];
   document.querySelectorAll(".mode-btn").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode ? "true" : "false"));
   document.querySelectorAll("[data-verb]").forEach((el) => (el.textContent = M.verb));
-  $("#speedField").hidden = mode === "run";
+  const swim = mode === "swim";
+  $("#speedField").hidden = mode !== "ride";
   $("#paceField").hidden = mode !== "run";
-  $("#legend").hidden = mode === "run";
+  $("#legend").hidden = mode !== "ride";
+  // Swim mode is a pool finder: no finish, targets or route building.
+  $("#endField").hidden = swim;
+  $("#targetCard").hidden = swim;
+  $("#buildBox").hidden = swim;
+  $("#poolsCard").hidden = !swim;
+  $("#startLabel").textContent = swim ? "Your location" : "Start";
+  if (swim && state.end) setPlace("end", null);
+  if (swim) setPick(null);
   // Distance range and default for this activity.
-  $("#distR").max = M.rangeMax;
-  $("#distR").min = M.rangeMin;
-  $("#dist").min = M.floor;
-  $("#dist").value = M.def;
-  $("#distR").value = M.def;
-  // Bike parking is only useful for rides; the toggle stays available.
+  if (!swim) {
+    $("#distR").max = M.rangeMax;
+    $("#distR").min = M.rangeMin;
+    $("#dist").min = M.floor;
+    $("#dist").value = M.def;
+    $("#distR").value = M.def;
+  }
+  // Layers follow the activity; the toggles stay available.
   $("#lyrParking").checked = mode === "ride";
   if (map.getLayer("parking")) map.setLayoutProperty("parking", "visibility", mode === "ride" ? "visible" : "none");
+  $("#lyrPools").checked = swim;
+  renderPoolMarkers();
+  renderPools();
   // Routes from the other activity no longer apply.
   state.routes = [];
   state.selected = 0;
@@ -824,5 +912,6 @@ function escapeHtml(s) {
 // ---------- Boot ----------
 updateHint();
 loadData().catch((err) => status(`Could not load the cycling path data: ${err.message}`, true));
+loadPools().catch((err) => ($("#poolHint").textContent = `Could not load the pool list: ${err.message}`));
 loadWeather().catch((err) => renderWeather([err.message]));
 setInterval(() => loadWeather().catch(() => {}), 10 * 60 * 1000);
