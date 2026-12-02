@@ -219,6 +219,18 @@ button.secondary:hover { background: var(--brand-soft); }
 }
 .card[hidden], .build[hidden] { display: none; }
 
+/* Collapsible sections */
+.panel .card-head { cursor: pointer; user-select: none; }
+.chev {
+  flex: none; width: 32px; height: 32px; margin-left: 2px; display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted); cursor: pointer;
+}
+.chev:hover { color: var(--brand); border-color: var(--brand); }
+.chev svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.2s ease; }
+.card.collapsed .chev svg { transform: rotate(180deg); }
+.card.collapsed .card-body { display: none; }
+.card.collapsed .card-head { border-bottom: 0; }
+
 /* Gym button and panel on the map */
 .map-fab {
   position: absolute; z-index: 3;
@@ -294,3 +306,5 @@ button.secondary:hover { background: var(--brand-soft); }
   .map-fab { bottom: calc(48px + env(safe-area-inset-bottom, 0px)); width: 46px; height: 46px; }
   .gym-panel { left: 8px; right: 8px; top: 8px; bottom: 102px; width: auto; max-height: none; }
 }
+
+@media (prefers-reduced-motion: reduce) { .chev svg { transition: none; } }

@@ -787,6 +787,7 @@ $("#form").addEventListener("submit", async (e) => {
       notes.push(`The most climbing found is ${Math.round(maxGain)} m. Singapore's climbs are short, so try a longer distance or a start nearer the south-west ridge (Kent Ridge, Mount Faber).`);
     }
     status(notes.join(" "));
+    expandSection($("#results")); // new routes should be visible even if the section was collapsed
     selectRoute(0, true);
   } catch (err) {
     status(`Could not build a route: ${err.message}`, true);
@@ -958,6 +959,39 @@ $("#gpx").addEventListener("click", () => {
 function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
+
+// ---------- Collapsible sections ----------
+// Each side-panel card gets a chevron button. Collapsed sections are remembered per browser.
+function makeCollapsible(card, i) {
+  const head = card.querySelector(".card-head");
+  const body = card.querySelector(".card-body");
+  if (!head || !body) return;
+  const key = card.id || card.getAttribute("aria-labelledby") || `card-${i}`;
+  if (!body.id) body.id = `${key}-body`;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "chev";
+  btn.setAttribute("aria-controls", body.id);
+  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+  head.appendChild(btn);
+  const title = () => (head.querySelector("h2") ? head.querySelector("h2").textContent : "section");
+  const set = (collapsed, save = true) => {
+    card.classList.toggle("collapsed", collapsed);
+    btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    btn.setAttribute("aria-label", `${collapsed ? "Expand" : "Collapse"} ${title()}`);
+    if (save) { try { localStorage.setItem(`collapse:${key}`, collapsed ? "1" : "0"); } catch {} }
+  };
+  let saved = null;
+  try { saved = localStorage.getItem(`collapse:${key}`); } catch {}
+  set(saved === "1", false);
+  btn.addEventListener("click", () => set(!card.classList.contains("collapsed")));
+  // Clicking the header bar also toggles, except on its own controls.
+  head.addEventListener("click", (e) => { if (!e.target.closest("button, a, input")) btn.click(); });
+}
+function expandSection(card) {
+  if (card.classList.contains("collapsed")) card.querySelector(".chev").click();
+}
+document.querySelectorAll(".panel .card").forEach(makeCollapsible);
 
 // ---------- Boot ----------
 updateHint();
