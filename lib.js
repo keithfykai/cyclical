@@ -406,6 +406,17 @@ export function formatPace(minPerKm) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/**
+ * Clamp a typed distance in km to [min, max]. Blank or non-numeric input gives `min`.
+ * A max below min (or missing) is ignored so a long point-to-point minimum still wins.
+ */
+export function clampKm(value, min, max) {
+  const v = Number(value);
+  if (!(v >= min)) return min;
+  if (max >= min && v > max) return max;
+  return v;
+}
+
 export function formatDuration(hours) {
   const m = Math.round(hours * 60);
   const h = Math.floor(m / 60);
