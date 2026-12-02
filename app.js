@@ -291,7 +291,8 @@ state.minKm = 0;
 function clampDistance() {
   const min = Math.max(MODES[state.mode].floor, state.minKm || 0);
   const v = +$("#dist").value;
-  if (!(v >= min)) { $("#dist").value = min; $("#distR").value = min; }
+  const km = L.clampKm(v, min, +$("#dist").max);
+  if (km !== v) { $("#dist").value = km; $("#distR").value = km; }
 }
 $("#dist").addEventListener("change", clampDistance);
 $("#distR").addEventListener("change", clampDistance);
