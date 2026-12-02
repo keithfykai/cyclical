@@ -914,7 +914,9 @@ function drawProfile(r) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
   if (!r) return;
-  const elev = r.elev.map((v) => (Number.isFinite(v) ? v : 0));
+  // Terrain tiles that fail to load leave gaps: bridge them rather than plotting them as 0 m.
+  const filled = L.fillGaps(r.elev);
+  const elev = filled || r.elev.map(() => 0);
   const lo = Math.min(...elev), hi = Math.max(...elev);
   const top = Math.max(hi, lo + 20);
   const padL = 34, padB = 18, padT = 6;
@@ -939,7 +941,10 @@ function drawProfile(r) {
   g.beginPath();
   r.samples.forEach((s, i) => (i ? g.lineTo(X(s.d), Y(elev[i])) : g.moveTo(X(s.d), Y(elev[i]))));
   g.strokeStyle = css("--brand"); g.lineWidth = 2; g.stroke();
-  $("#profileMeta").textContent = `↑${Math.round(r.gain)} m ↓${Math.round(r.loss)} m · ${Math.round(lo)}–${Math.round(hi)} m`;
+  const missing = r.elev.some((v) => !Number.isFinite(v));
+  $("#profileMeta").textContent = !filled
+    ? "Elevation unavailable"
+    : `↑${Math.round(r.gain)} m ↓${Math.round(r.loss)} m · ${Math.round(lo)}–${Math.round(hi)} m${missing ? " · some elevation data missing" : ""}`;
 }
 window.addEventListener("resize", () => drawProfile(state.routes[state.selected]));
 
