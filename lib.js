@@ -355,8 +355,9 @@ export function regionFor(p) {
 export function areasAlong(samples, areas, every = 500) {
   const out = [];
   let lastD = -Infinity;
-  for (const s of samples) {
-    if (s.d - lastD < every) continue;
+  samples.forEach((s, i) => {
+    // Always check the last sample so the finish's area is listed even if it is under `every` metres away.
+    if (s.d - lastD < every && i !== samples.length - 1) return;
     lastD = s.d;
     let best = null, bd = Infinity;
     for (const a of areas) {
@@ -364,7 +365,7 @@ export function areasAlong(samples, areas, every = 500) {
       if (d < bd) { bd = d; best = a.name; }
     }
     if (best && !out.includes(best)) out.push(best);
-  }
+  });
   return out;
 }
 
