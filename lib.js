@@ -278,6 +278,56 @@ export function rescale(scale, target, actual, damping = 0.9) {
   return scale * Math.max(0.5, Math.min(2, f));
 }
 
+// ---------- Route seeds ----------
+
+/**
+ * Candidate shapes for the route builder. Each seed has a waypoint generator `shape(scale)`
+ * taking a scale in metres, and the point the route must finish at. A finish within 250 m
+ * of the start is built as a loop that still ends at that finish.
+ */
+export function makeSeeds(start, end, want, offset = Math.random() * 60) {
+  const seeds = [];
+  const isLoop = !end || haversine(start, end) < 250;
+  if (isLoop) {
+    const finish = end || start;
+    const n = want.distance < 15000 ? 3 : want.distance < 60000 ? 4 : 5;
+    for (let k = 0; k < 6; k++) {
+      const b = (offset + k * 60) % 360, cw = k % 2 === 0;
+      seeds.push({ label: "Loop", shape: (s) => loopShape(start, s, b, n, cw), end: finish, hill: want.gain > 0 && k % 2 === 1 });
+    }
+  } else {
+    const direct = haversine(start, end);
+    if (want.distance < direct * 1.3) {
+      seeds.push({ label: "Direct", shape: () => [], end, direct: true });
+    }
+    if (want.distance > direct * 1.2) {
+      for (const side of [1, -1]) {
+        for (const n of [2, 3]) {
+          seeds.push({ label: "Detour", shape: (s) => arcShape(start, end, s, n, side), end, hill: want.gain > 0 && n === 3 });
+        }
+      }
+    }
+  }
+  return seeds;
+}
+
+/**
+ * Swap the waypoint nearest a known climb for the climb itself, if a climb lies within
+ * reach (3 km, or a third of the target distance) of the waypoints' centre.
+ */
+export function addClimb(wps, want, climbs) {
+  if (!wps.length) return { wps, climb: null };
+  const cx = wps.reduce((a, p) => a + p[0], 0) / wps.length, cy = wps.reduce((a, p) => a + p[1], 0) / wps.length;
+  const reach = Math.max(3000, want.distance / 3);
+  const near = climbs.map((c) => ({ c, d: haversine(c.p, [cx, cy]) })).filter((x) => x.d < reach).sort((a, b) => a.d - b.d)[0];
+  if (!near) return { wps, climb: null };
+  let bi = 0, bd = Infinity;
+  wps.forEach((w, i) => { const d = haversine(w, near.c.p); if (d < bd) { bd = d; bi = i; } });
+  const out = wps.slice();
+  out[bi] = near.c.p;
+  return { wps: out, climb: near.c.name };
+}
+
 // ---------- Elevation ----------
 
 export function decodeTerrainRGB(r, g, b) {
