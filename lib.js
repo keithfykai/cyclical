@@ -368,6 +368,22 @@ export function areasAlong(samples, areas, every = 500) {
   return out;
 }
 
+/**
+ * Wrap an async function so callers can tell whether a reply is still the newest.
+ * Each call resolves to {current, value}; `current` is false once a later call starts
+ * or cancel() runs, so out-of-order replies can be dropped. Errors from fn propagate.
+ */
+export function latestOnly(fn) {
+  let seq = 0;
+  const call = async (...args) => {
+    const mine = ++seq;
+    const value = await fn(...args);
+    return { current: mine === seq, value };
+  };
+  call.cancel = () => { seq++; };
+  return call;
+}
+
 export function isWet(text) {
   return /thunder|shower|rain|storm|drizzle/i.test(text || "");
 }
