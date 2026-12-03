@@ -3,268 +3,415 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>iloveyou3000man</title>
+<title>iloveyou3000man · Training routes for Singapore</title>
+<meta name="description" content="Plan ride and run training routes across Singapore by distance and climb, with live weather, nearby pools and gyms, a way home, and an AI coach that plans your week.">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css">
-<link rel="stylesheet" href="styles.css">
+<style>
+/* Landing page (the site home) for the app in app.html. Self-contained: it shares the app's palette and fonts
+   but not styles.css (that sheet lays the body out as the app's panel-and-map grid). */
+:root {
+  --bg: #f0f0f3; --surface: #ffffff; --field: #f7f7fa;
+  --ink: #242428; --muted: #6d6d78; --line: #dfdfe5;
+  --brand: #fc4c02; --brand-deep: #d63f00; --brand-soft: #fff1ea;
+  --wet: #1f6feb; --wet-soft: #e8f0ff;
+  /* The hero is always charcoal, like the app's map. */
+  --hero: #141417; --hero-2: #1f1f24; --hero-ink: #f2f2f5; --hero-muted: #a2a2ad; --hero-line: #34343b;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f0f11; --surface: #1c1c20; --field: #26262b; --ink: #f2f2f5; --muted: #a2a2ad; --line: #34343b;
+    --brand: #fc5a1a; --brand-deep: #ff7a3d; --brand-soft: #3a1d10; --wet: #7fb0ff; --wet-soft: #16223a;
+    --hero: #0a0a0c; --hero-2: #17171b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f0f11; --surface: #1c1c20; --field: #26262b; --ink: #f2f2f5; --muted: #a2a2ad; --line: #34343b;
+  --brand: #fc5a1a; --brand-deep: #ff7a3d; --brand-soft: #3a1d10; --wet: #7fb0ff; --wet-soft: #16223a;
+  --hero: #0a0a0c; --hero-2: #17171b;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font-ui); -webkit-font-smoothing: antialiased; }
+a { color: inherit; }
+.wrap { width: min(1120px, 100% - 32px); margin-inline: auto; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; border-radius: 6px; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
+  font: 600 16px/1 var(--font-ui); padding: 15px 22px; border-radius: 999px;
+  transition: transform .15s ease, background .15s ease;
+}
+.btn:hover { transform: translateY(-1px); }
+.btn-primary { background: var(--brand); color: #fff; }
+.btn-primary:hover { background: var(--brand-deep); }
+.btn-ghost { color: var(--hero-ink); border: 1px solid var(--hero-line); }
+.btn-ghost:hover { background: var(--hero-2); }
+.btn svg { width: 18px; height: 18px; }
+
+/* Header */
+.top { background: var(--hero); color: var(--hero-ink); }
+.nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 18px; }
+.mark { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 700 19px/1 var(--font-ui); letter-spacing: -0.01em; }
+.mark svg { width: 30px; height: 33px; flex: none; }
+.nav-links { display: flex; align-items: center; gap: 26px; font-size: 15px; color: var(--hero-muted); }
+.nav-links a { text-decoration: none; }
+.nav-links a:hover { color: var(--hero-ink); }
+.nav .btn { padding: 11px 18px; font-size: 15px; }
+
+/* Hero */
+.hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; padding: 56px 0 88px; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0 0 20px;
+  font: 500 13px/1 var(--font-data); letter-spacing: .04em; text-transform: uppercase; color: var(--brand);
+}
+.eyebrow::before { content: ""; width: 22px; height: 2px; background: currentColor; }
+.hero h1 { margin: 0; font: 700 clamp(40px, 5.6vw, 66px)/1.02 var(--font-ui); letter-spacing: -0.03em; text-wrap: balance; }
+.hero h1 em { font-style: normal; color: var(--brand); }
+.lede { margin: 22px 0 32px; font-size: 19px; color: var(--hero-muted); max-width: 33em; text-wrap: pretty; }
+.cta-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.disciplines { display: flex; gap: 22px; margin: 36px 0 0; padding: 0; list-style: none; font: 500 14px var(--font-data); color: var(--hero-muted); }
+.disciplines li { display: flex; align-items: center; gap: 8px; }
+.disciplines span { font-size: 18px; }
+
+/* Hero illustration: a stylised route card, not a live map */
+.preview {
+  position: relative; border-radius: 22px; overflow: hidden; aspect-ratio: 5 / 4.4;
+  background: var(--hero-2); border: 1px solid var(--hero-line);
+  box-shadow: 0 30px 80px -30px rgba(252, 76, 2, .35), 0 20px 50px -20px rgba(0, 0, 0, .6);
+}
+.preview svg.map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.route-line { stroke-dasharray: 1400; stroke-dashoffset: 1400; animation: draw 2.6s .3s ease-out forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .route-line { animation: none; stroke-dashoffset: 0; } .btn { transition: none; } }
+.chip {
+  position: absolute; display: flex; align-items: center; gap: 10px;
+  background: rgba(20, 20, 23, .86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--hero-line); border-radius: 14px; padding: 10px 14px; color: var(--hero-ink);
+  font-size: 13px; line-height: 1.25;
+}
+.chip b { display: block; font: 600 17px/1.1 var(--font-data); }
+.chip small { color: var(--hero-muted); font-size: 12px; }
+.chip-stats { left: 16px; bottom: 16px; gap: 18px; }
+.chip-weather { right: 16px; top: 16px; }
+.chip-weather .ic { font-size: 22px; }
+.chip-label { font: 500 11px var(--font-data); letter-spacing: .05em; text-transform: uppercase; color: var(--hero-muted); }
+.chip .bar { width: 1px; align-self: stretch; background: var(--hero-line); }
+
+/* Sections */
+section { padding: 96px 0; }
+.kicker { margin: 0 0 12px; font: 500 13px var(--font-data); letter-spacing: .06em; text-transform: uppercase; color: var(--brand); }
+h2 { margin: 0; font: 700 clamp(30px, 3.6vw, 42px)/1.1 var(--font-ui); letter-spacing: -0.02em; text-wrap: balance; }
+.section-lede { margin: 16px 0 0; font-size: 18px; color: var(--muted); max-width: 38em; text-wrap: pretty; }
+
+/* Feature grid */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 26px; }
+.card h3 { margin: 18px 0 8px; font: 600 19px/1.25 var(--font-ui); }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+.card ul { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; color: var(--muted); }
+.card li { display: flex; gap: 10px; }
+.card li::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 8px; border-radius: 50%; background: var(--brand); }
+.ico { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.card.wide { grid-column: span 2; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: center; }
+
+/* Coach section */
+.coach { background: var(--surface); border-block: 1px solid var(--line); }
+.coach-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+.checks { margin: 28px 0 0; padding: 0; list-style: none; display: grid; gap: 16px; }
+.checks li { display: grid; grid-template-columns: 28px 1fr; gap: 12px; }
+.checks b { display: block; font-weight: 600; }
+.checks span { color: var(--muted); font-size: 15px; }
+.tick { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; font: 700 13px var(--font-ui); }
+.week { background: var(--bg); border: 1px solid var(--line); border-radius: 20px; padding: 18px; display: grid; gap: 8px; }
+.week-head { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 6px 8px; }
+.week-head b { font-size: 16px; }
+.day {
+  display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+}
+.day .d { font: 500 12px var(--font-data); text-transform: uppercase; color: var(--muted); }
+.day .s { font-weight: 600; font-size: 15px; }
+.day .s small { display: block; font-weight: 400; color: var(--muted); font-size: 13px; }
+.day .w { font-size: 18px; }
+.day.done { border-color: var(--brand); }
+.day.done .d { color: var(--brand); }
+.btn-sm { font: 600 12px/1 var(--font-ui); padding: 7px 10px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); white-space: nowrap; }
+
+/* Steps */
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 48px 0 0; padding: 0; list-style: none; counter-reset: s; }
+.steps li { counter-increment: s; border-top: 2px solid var(--line); padding-top: 22px; }
+.steps li::before { content: counter(s, decimal-leading-zero); display: block; font: 500 14px var(--font-data); color: var(--brand); margin-bottom: 12px; }
+.steps b { display: block; font-size: 19px; margin-bottom: 6px; }
+.steps span { color: var(--muted); font-size: 15px; }
+
+/* Data sources */
+.sources { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+.sources span { font: 500 13px var(--font-data); padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--surface); }
+
+/* Closing CTA */
+.final { background: var(--hero); color: var(--hero-ink); text-align: center; border-radius: 28px; border: 1px solid var(--hero-line); padding: 72px 24px; position: relative; overflow: hidden; }
+.final::before {
+  content: ""; position: absolute; inset: auto -10% -60% -10%; height: 120%;
+  background: radial-gradient(closest-side, rgba(252, 76, 2, .28), transparent); pointer-events: none;
+}
+.final > * { position: relative; }
+.final p { color: var(--hero-muted); font-size: 18px; margin: 14px auto 30px; max-width: 30em; }
+
+footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 32px; border-top: 1px solid var(--line); padding-top: 28px; }
+.foot p { margin: 0; max-width: 46em; }
+.foot nav { display: flex; gap: 20px; }
+
+/* Responsive */
+@media (max-width: 920px) {
+  .hero, .coach-grid { grid-template-columns: 1fr; gap: 44px; }
+  .grid { grid-template-columns: 1fr 1fr; }
+  .card.wide { grid-column: span 2; }
+  .nav-links a:not(.btn) { display: none; }
+}
+@media (max-width: 640px) {
+  section { padding: 68px 0; }
+  .hero { padding: 28px 0 64px; }
+  .lede { font-size: 17px; }
+  .grid, .steps { grid-template-columns: 1fr; }
+  .card.wide { grid-column: auto; grid-template-columns: 1fr; gap: 0; }
+  .preview { aspect-ratio: 4 / 4.2; }
+  .chip-stats { gap: 12px; padding: 9px 12px; }
+  .chip b { font-size: 15px; }
+  .disciplines { gap: 16px; flex-wrap: wrap; }
+  .final { border-radius: 20px; padding: 56px 20px; }
+  .mark span { font-size: 17px; }
+}
+</style>
 </head>
 <body>
-<aside class="panel" aria-label="Route builder">
-  <header class="brand">
-    <!-- Original finisher's medal stamped 3000 (not the IRONMAN trademark). -->
-    <svg class="logo" viewBox="0 0 40 44" aria-hidden="true">
-      <path class="ribbon" d="M9 2h8l5 13h-8zM31 2h-8l-5 13h8z"/>
-      <circle class="disc" cx="20" cy="27" r="15"/>
-      <circle class="ring" cx="20" cy="27" r="12"/>
-      <text x="20" y="30.8" text-anchor="middle">3000</text>
-    </svg>
+
+<header class="top">
+  <div class="wrap nav">
+    <a class="mark" href="#top" aria-label="iloveyou3000man home">
+      <!-- The app's finisher's medal stamped 3000 (not the IRONMAN trademark). -->
+      <svg viewBox="0 0 40 44" aria-hidden="true">
+        <path d="M9 2h8l5 13h-8zM31 2h-8l-5 13h8z" fill="#f2f2f5"/>
+        <circle cx="20" cy="27" r="15" fill="#fc4c02"/>
+        <circle cx="20" cy="27" r="12" fill="none" stroke="#fff" stroke-width="1.5"/>
+        <text x="20" y="30.8" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-weight="700" font-size="9.5" fill="#fff">3000</text>
+      </svg>
+      <span>iloveyou3000man</span>
+    </a>
+    <nav class="nav-links" aria-label="Page">
+      <a href="#features">Features</a>
+      <a href="#coach">AI Coach</a>
+      <a href="#how">How it works</a>
+      <a class="btn btn-primary" href="app.html">Open the app</a>
+    </nav>
+  </div>
+
+  <div class="wrap hero" id="top">
     <div>
-      <h1>iloveyou3000man</h1>
-      <p>Ride and run training routes across Singapore</p>
-    </div>
-  </header>
-
-  <form id="form" class="stack" novalidate>
-    <div class="mode" role="group" aria-label="Activity">
-      <button type="button" class="mode-btn" data-mode="ride" aria-pressed="true"><span aria-hidden="true">🚴</span> Ride</button>
-      <button type="button" class="mode-btn" data-mode="run" aria-pressed="false"><span aria-hidden="true">🏃</span> Run</button>
-      <button type="button" class="mode-btn" data-mode="swim" aria-pressed="false"><span aria-hidden="true">🏊</span> Swim</button>
-    </div>
-
-    <section class="card" aria-labelledby="h-where">
-      <div class="card-head"><span class="step">1</span><h2 id="h-where">Where you <span data-verb>ride</span></h2></div>
-      <div class="card-body">
-        <div class="field place">
-          <label for="startQ" id="startLabel">Start</label>
-          <div class="place-row">
-            <span class="pin pin-start" aria-hidden="true">S</span>
-            <input id="startQ" type="search" autocomplete="off" placeholder="Search a place or click the map">
-            <button type="button" class="icon-btn" id="locate" title="Use my location" aria-label="Use my location">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
-            </button>
-          </div>
-          <ul class="suggest" id="startList" role="listbox" hidden></ul>
-        </div>
-        <div class="field place" id="endField">
-          <label for="endQ">Finish <span class="opt">optional</span></label>
-          <div class="place-row">
-            <span class="pin pin-end" aria-hidden="true">F</span>
-            <input id="endQ" type="search" autocomplete="off" placeholder="Leave empty to finish at the start">
-            <button type="button" class="icon-btn" id="pickEnd" title="Pick finish on the map" aria-label="Pick finish on the map">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 1 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></svg>
-            </button>
-          </div>
-          <ul class="suggest" id="endList" role="listbox" hidden></ul>
-        </div>
-        <p class="hint" id="pickHint">Click the map to set your start.</p>
+      <p class="eyebrow">Triathlon training · Singapore</p>
+      <h1>Your next ride starts <em>on the right route.</em></h1>
+      <p class="lede">Pick a start, a distance and how much you want to climb. iloveyou3000man builds ride and run loops across Singapore. It checks the weather on the way, and it gets you home when you're done.</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="app.html">
+          Plan a route
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+        <a class="btn btn-ghost" href="#coach">Meet the AI Coach</a>
       </div>
-    </section>
+      <ul class="disciplines" aria-label="Activities">
+        <li><span aria-hidden="true">🚴</span> Ride</li>
+        <li><span aria-hidden="true">🏃</span> Run</li>
+        <li><span aria-hidden="true">🏊</span> Swim</li>
+        <li><span aria-hidden="true">🏋️</span> Gym</li>
+      </ul>
+    </div>
 
-    <section class="card" id="targetCard" aria-labelledby="h-target">
-      <div class="card-head"><span class="step">2</span><h2 id="h-target">Training target</h2></div>
-      <div class="card-body">
-        <div class="field">
-          <label for="dist">Distance</label>
-          <div class="range-row">
-            <input id="distR" type="range" min="5" max="150" step="1" value="30" aria-label="Distance slider">
-            <span class="num"><input id="dist" type="number" min="3" max="200" step="1" value="30" inputmode="numeric"> km</span>
-          </div>
-          <p class="hint dist-note" id="distNote" hidden></p>
-        </div>
-        <div class="field">
-          <label for="gain">Elevation gain</label>
-          <div class="range-row">
-            <input id="gainR" type="range" min="0" max="1000" step="10" value="0" aria-label="Elevation gain slider">
-            <span class="num"><input id="gain" type="number" min="0" max="2000" step="10" value="0" inputmode="numeric"> m</span>
-          </div>
-          <p class="hint">0 means any. Singapore is mostly flat, so for more climbing the builder routes through climbs like Mount Faber, South Buona Vista Road and Rifle Range Road.</p>
-        </div>
-        <div class="field" id="speedField">
-          <label for="speed">Your average speed</label>
-          <span class="num"><input id="speed" type="number" min="8" max="45" step="1" value="22" inputmode="numeric"> km/h</span>
-        </div>
-        <div class="field" id="paceField" hidden>
-          <label for="pace">Your average pace</label>
-          <span class="num"><input id="pace" type="text" value="6:00" inputmode="decimal" placeholder="6:00" aria-describedby="paceHint"> min/km</span>
-          <p class="hint" id="paceHint">Minutes and seconds per kilometre, for example 5:30.</p>
-        </div>
+    <div class="preview" role="img" aria-label="Illustration of a loop route on a dark map, with distance, climb and weather shown">
+      <svg class="map" viewBox="0 0 500 440" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+            <path d="M28 0H0V28" fill="none" stroke="#2a2a30" stroke-width="1"/>
+          </pattern>
+        </defs>
+        <rect width="500" height="440" fill="url(#grid)"/>
+        <!-- Coast and park shapes -->
+        <path d="M0 360 C80 340 140 380 230 368 S390 330 500 352 V440 H0Z" fill="#162232"/>
+        <path d="M60 90 C110 60 170 80 180 130 S120 200 80 170 S30 120 60 90Z" fill="#1b2a1f"/>
+        <path d="M330 70 C380 50 440 80 430 130 S360 160 340 130 S300 90 330 70Z" fill="#1b2a1f"/>
+        <!-- Faint cycling network -->
+        <g fill="none" stroke="#fc4c02" stroke-opacity=".22" stroke-width="2" stroke-linecap="round">
+          <path d="M20 250 C90 240 120 210 190 214 S300 260 360 240 S460 200 490 210"/>
+          <path d="M140 40 C150 120 130 200 160 300"/>
+          <path d="M300 20 C290 110 330 170 320 330"/>
+          <path d="M40 320 C120 300 200 330 270 300"/>
+          <path d="M380 260 C420 300 440 300 480 290"/>
+        </g>
+        <!-- The route: orange on cycling paths, light on roads -->
+        <path class="route-line" d="M196 300 C170 260 150 230 162 190 C176 140 220 110 270 112 C320 114 352 140 356 182 C360 226 340 262 304 286 C270 308 228 318 196 300Z"
+              fill="none" stroke="#fc4c02" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M270 112 C320 114 352 140 356 182" fill="none" stroke="#d0d0d8" stroke-width="6" stroke-linecap="round" opacity=".9" class="route-line"/>
+        <!-- Bail-out bus stop -->
+        <g transform="translate(347 238)">
+          <circle r="11" fill="#141417" stroke="#6aa5ff" stroke-width="2"/>
+          <text y="4" text-anchor="middle" font-size="11">🚏</text>
+        </g>
+        <!-- Start pin -->
+        <g transform="translate(196 300)">
+          <circle r="15" fill="#fc4c02" stroke="#fff" stroke-width="3"/>
+          <text y="5" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-weight="700" font-size="14" fill="#fff">S</text>
+        </g>
+      </svg>
+
+      <div class="chip chip-weather">
+        <span class="ic" aria-hidden="true">⛅</span>
+        <div><span class="chip-label">Next 2 hours</span><b>Partly cloudy</b><small>No lightning within 10 km</small></div>
       </div>
-    </section>
-
-    <div class="build" id="buildBox">
-      <button type="submit" class="primary" id="build">Build routes</button>
-      <p class="status" id="status" role="status" aria-live="polite"></p>
-    </div>
-  </form>
-
-  <section class="card" id="poolsCard" hidden aria-labelledby="h-pools">
-    <div class="card-head"><span class="step">2</span><h2 id="h-pools">Public swimming pools</h2><span class="meta" id="poolCount"></span></div>
-    <div class="card-body">
-      <p class="hint" id="poolHint">Set your location to sort pools by distance.</p>
-      <ol class="pools" id="poolList"></ol>
-      <p class="hint">Public ActiveSG pools. For live crowd levels, use ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>.</p>
-    </div>
-  </section>
-
-  <section class="card" id="results" hidden aria-labelledby="h-routes">
-    <div class="card-head"><span class="step">3</span><h2 id="h-routes">Your routes</h2></div>
-    <div class="card-body">
-      <div class="banner" id="wetBanner" hidden></div>
-      <ol class="routes" id="routeList"></ol>
-      <div id="bailBox" hidden>
-        <div class="sub-head"><h3>Bail-out points</h3><span id="bailMeta" class="meta"></span></div>
-        <p class="hint" id="bailHint"></p>
-        <ol class="pools bail-list" id="bailList"></ol>
+      <div class="chip chip-stats">
+        <div><span class="chip-label">Distance</span><b>30.4 km</b></div>
+        <span class="bar"></span>
+        <div><span class="chip-label">Climb</span><b>120 m</b></div>
+        <span class="bar"></span>
+        <div><span class="chip-label">On paths</span><b>31%</b></div>
       </div>
-      <div class="sub-head"><h3>Elevation</h3><span id="profileMeta" class="meta"></span></div>
-      <canvas id="profile" height="120" aria-label="Elevation profile of the selected route"></canvas>
-      <button type="button" class="secondary" id="gpx">Download GPX</button>
     </div>
-  </section>
-
-  <section class="card" id="homeCard" aria-labelledby="h-home">
-    <div class="card-head"><span class="step icon" aria-hidden="true">🏠</span><h2 id="h-home">Getting home</h2><span class="meta" id="homeUpdated"></span></div>
-    <div class="card-body">
-      <div class="field place">
-        <label for="homeQ">Home <span class="opt">saved in this browser</span></label>
-        <div class="place-row">
-          <span class="pin pin-home" aria-hidden="true">H</span>
-          <input id="homeQ" type="search" autocomplete="off" placeholder="Search your home address">
-        </div>
-        <ul class="suggest" id="homeList" role="listbox" hidden></ul>
-      </div>
-      <p class="hint" id="homeHint">Set your start to see how to get home from your finish.</p>
-      <div id="homeLeg"></div>
-      <div id="homeBus"></div>
-      <div id="homeTaxi"></div>
-      <p class="hint" id="homeBikeNote" hidden>🚲 Bikes can go on buses and trains only if they fit within 120 × 70 × 40 cm (foldables, folded). A full-size road or tri bike won't, so plan to ride home or book a larger taxi. <a href="https://www.lta.gov.sg/content/ltagov/en/getting_around/active_mobility/rules_and_public_education.html" target="_blank" rel="noopener">LTA rules ↗</a></p>
-      <p class="source">Live now, not at your finish time: check again when you're done. Bus arrivals from <a href="https://arrivelah2.busrouter.sg" target="_blank" rel="noopener">arrivelah</a> (community-run, LTA data), taxis from <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>. They refresh every minute.</p>
-    </div>
-  </section>
-
-  <section class="card" aria-labelledby="h-wx">
-    <div class="card-head"><span class="step icon" aria-hidden="true" id="wxHeadIcon">⛅</span><h2 id="h-wx">Weather</h2><span class="meta" id="wxUpdated"></span></div>
-    <div class="card-body">
-      <div id="wxNow" class="wx-now"></div>
-      <div id="wxLive"></div>
-      <div id="wxAlong"></div>
-      <div id="wx24"></div>
-      <p class="source">From <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>: forecasts (NEA) refresh every 10 minutes, and live rain gauges, lightning (MSS) and flood alerts (PUB) every 2 minutes.</p>
-    </div>
-  </section>
-
-  <section class="card" aria-labelledby="h-layers">
-    <div class="card-head"><span class="step icon" aria-hidden="true">🗺️</span><h2 id="h-layers">Map layers</h2></div>
-    <div class="card-body">
-      <label class="toggle"><input type="checkbox" id="lyrPaths" checked> <span class="swatch sw-path"></span> Cycling path network</label>
-      <label class="toggle"><input type="checkbox" id="lyrParking" checked> <span class="swatch sw-park"></span> Bicycle parking</label>
-      <label class="toggle"><input type="checkbox" id="lyrPools"> <span class="swatch sw-wx">🏊</span> Public swimming pools</label>
-      <label class="toggle"><input type="checkbox" id="lyrGyms"> <span class="swatch sw-wx">🏋️</span> ActiveSG gyms</label>
-      <label class="toggle"><input type="checkbox" id="lyrBail" checked> <span class="swatch sw-wx">🚏</span> Bail-out bus stops</label>
-      <label class="toggle"><input type="checkbox" id="lyrWx" checked> <span class="swatch sw-wx">⛅</span> 2-hour forecast by area</label>
-      <p class="hint" id="parkingNote"></p>
-    </div>
-  </section>
-
-  <section class="card" aria-labelledby="h-credits">
-    <div class="card-head"><span class="step icon" aria-hidden="true">📚</span><h2 id="h-credits">Data and credits</h2></div>
-    <div class="card-body">
-      <dl class="credits">
-        <dt>Map, routing and search</dt>
-        <dd><a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">Mapbox</a>: map tiles (Mapbox GL JS), Directions API (cycling and walking profiles) for ride and run routes, Search Box API for place search, Geocoding API for naming map clicks, and Terrain-RGB tiles for elevation.</dd>
-        <dt>Map data</dt>
-        <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via Mapbox.</dd>
-        <dt>Weather</dt>
-        <dd>2-hour and 24-hour weather forecasts and rain gauge readings from the National Environment Agency (NEA), lightning observations from the Meteorological Service Singapore (MSS), and flood alerts, all accessed through the <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a> real-time API.</dd>
-        <dt>Getting home</dt>
-        <dd>Bus stop locations from <a href="https://busrouter.sg" target="_blank" rel="noopener">busrouter.sg</a> and live bus arrivals from <a href="https://arrivelah2.busrouter.sg" target="_blank" rel="noopener">arrivelah</a>, both community-run services built on LTA DataMall. Taxi availability from LTA via <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>. Routes home use Mapbox Directions.</dd>
-        <dt>Cycling paths</dt>
-        <dd>Cycling Path Network dataset, maintained by the Land Transport Authority (LTA).</dd>
-        <dt>Bicycle parking</dt>
-        <dd>Bicycle Parking records from <a href="https://datamall.lta.gov.sg" target="_blank" rel="noopener">LTA DataMall</a> (BicycleParkingv2).</dd>
-        <dt>Swimming pools and gyms</dt>
-        <dd>Facility list from ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>. Locations and addresses from the SportSG Sport Facilities dataset (Sport Singapore) on <a href="https://data.gov.sg/collections/1631/view" target="_blank" rel="noopener">data.gov.sg</a>, plus Mapbox search for Punggol.</dd>
-        <dt>Fonts</dt>
-        <dd>IBM Plex Sans and IBM Plex Mono, served by Google Fonts.</dd>
-      </dl>
-      <p class="hint">Contains information from data.gov.sg and LTA DataMall, used under the terms of the Singapore Open Data Licence. Routes are suggestions: check road conditions and rules before you ride.</p>
-    </div>
-  </section>
-</aside>
-
-<main class="map-wrap">
-  <div id="map" aria-label="Map"></div>
-  <div class="top-actions">
-    <button type="button" class="account-btn" id="accountBtn" aria-haspopup="dialog">Sign in</button>
-    <button type="button" class="coach-btn" id="coachBtn" aria-expanded="false" aria-controls="coachPanel">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z"/></svg>
-      AI Coach
-    </button>
   </div>
-  <dialog class="auth-dialog" id="authDialog" aria-labelledby="authTitle">
-    <button type="button" class="icon-btn auth-close" id="authClose" aria-label="Close">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-    </button>
-    <div id="authBody"></div>
-  </dialog>
-  <section class="coach-panel" id="coachPanel" hidden aria-labelledby="h-coach">
-    <div class="coach-head">
-      <div><h2 id="h-coach">AI Coach</h2><p>Plans your training week</p></div>
-      <button type="button" class="icon-btn" id="coachReset" title="New conversation" aria-label="Start a new conversation">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>
-      </button>
-      <button type="button" class="icon-btn" id="coachClose" aria-label="Close AI Coach">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
+</header>
+
+<main>
+  <section id="features">
+    <div class="wrap">
+      <p class="kicker">Everything around the session</p>
+      <h2>More than a line on a map.</h2>
+      <p class="section-lede">The route is only part of the session. iloveyou3000man also checks the sky, finds a pool or a gym, and shows you the way back.</p>
+
+      <div class="grid">
+        <article class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5"/></svg></div>
+          <h3>Routes built to your target</h3>
+          <p>Set a distance and an optional climb, and get loops or point-to-point routes. The app builds several and shows the 3 best.</p>
+          <ul>
+            <li>Rides favour LTA's cycling path network</li>
+            <li>Separate profiles for rides and runs</li>
+            <li>Climbs like Mount Faber when you want them</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M7 17a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17 8.5 3.8 3.8 0 0 1 17 17Z"/><path d="m12 13-2 4h3l-2 4"/></svg></div>
+          <h3>Live weather along the way</h3>
+          <p>Forecasts are matched to the areas your route passes, and live readings refresh every 2 minutes.</p>
+          <ul>
+            <li>Lightning within 10 km, with a shelter warning</li>
+            <li>Nearest rain gauges along the route</li>
+            <li>Island-wide flood alerts</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></div>
+          <h3>A way home, planned</h3>
+          <p>Save your home once. From the finish, the app plans the ride or run home and shows the transport nearby.</p>
+          <ul>
+            <li>Live bus arrivals and how full each bus is</li>
+            <li>Free taxis within 1 km</li>
+            <li>Bus stops along the route, if you need to stop early</li>
+          </ul>
+        </article>
+
+        <article class="card wide">
+          <div>
+            <div class="ico"><svg viewBox="0 0 24 24"><path d="M2 16c2 0 2-1.5 4-1.5S8 16 10 16s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><path d="M2 20c2 0 2-1.5 4-1.5S8 20 10 20s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/><circle cx="15" cy="6" r="2"/><path d="m6 12 4-4 3 2 3-2"/></svg></div>
+            <h3>Swim and strength days, too</h3>
+            <p>Swim mode lists the nearest public pools. A separate list shows ActiveSG gyms. Each one links to ActiveSG's crowd page, so you can see how busy it is before you go.</p>
+          </div>
+          <ul>
+            <li>26 public pools and 31 ActiveSG gyms</li>
+            <li>Sorted by distance from where you are</li>
+            <li>One tap to ActiveSG's crowd page</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></div>
+          <h3>Synced across devices</h3>
+          <p>Sign in with Google or email to keep your profile, plan, coach chat and home on every device. You can also use the app without signing in.</p>
+        </article>
+      </div>
     </div>
-    <div class="coach-tabs" role="tablist" aria-label="AI Coach">
-      <button type="button" role="tab" id="coachTabChat" aria-selected="true" aria-controls="coachChatView">Chat</button>
-      <button type="button" role="tab" id="coachTabProfile" aria-selected="false" aria-controls="coachProfileView">My profile</button>
-    </div>
-    <div class="coach-view" id="coachChatView" role="tabpanel" aria-labelledby="coachTabChat">
-      <div class="coach-log" id="coachLog" role="log" aria-live="polite"></div>
-      <div class="coach-chips" id="coachChips"></div>
-      <div class="coach-photos" id="coachPhotos" hidden aria-label="Photos to send"></div>
-      <form class="coach-form" id="coachForm">
-        <button type="button" class="icon-btn coach-attach" id="coachAttach" aria-label="Add photos of an activity" title="Add photos (up to 3)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6l1.5-2.5h4L15.5 6"/></svg>
-        </button>
-        <input type="file" id="coachFile" accept="image/*" multiple hidden>
-        <label for="coachInput" class="sr-only">Message the coach</label>
-        <textarea id="coachInput" rows="2" placeholder="Ask your coach…" maxlength="2000"></textarea>
-        <button type="submit" class="primary" id="coachSend">Send</button>
-      </form>
-      <p class="coach-note">AI suggestions, not medical advice. Messages and photos go to an AI model provider; photos are resized and their location data removed first. Don’t share private details.</p>
-    </div>
-    <div class="coach-view coach-profile" id="coachProfileView" role="tabpanel" aria-labelledby="coachTabProfile" hidden></div>
   </section>
-  <button type="button" class="map-fab" id="gymBtn" aria-expanded="false" aria-controls="gymPanel" title="ActiveSG gyms" aria-label="Show ActiveSG gyms">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
-  </button>
-  <section class="card gym-panel" id="gymPanel" hidden aria-labelledby="h-gyms">
-    <div class="card-head">
-      <span class="step icon" aria-hidden="true">🏋️</span><h2 id="h-gyms">ActiveSG gyms</h2><span class="meta" id="gymCount"></span>
-      <button type="button" class="icon-btn close-btn" id="gymClose" aria-label="Close gyms">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
-    </div>
-    <div class="card-body">
-      <p class="hint" id="gymHint">Set your start point to sort gyms by distance.</p>
-      <ol class="pools" id="gymList"></ol>
-      <button type="button" class="secondary" id="gymMore" hidden>Show all gyms</button>
-      <p class="hint">Live crowd levels are on ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>. ActiveSG doesn't publish them as open data, so this app links there instead of showing the numbers.</p>
+
+  <section class="coach" id="coach">
+    <div class="wrap coach-grid">
+      <div>
+        <p class="kicker">AI Coach</p>
+        <h2>A training week that plans around the weather.</h2>
+        <p class="section-lede">Tell the coach your race, your hours and your current long sessions. It reads NEA's 4-day outlook and plans your week, with long and hard sessions on dry mornings.</p>
+        <ul class="checks">
+          <li><span class="tick">1</span><div><b>Plans you can ride</b><span>Each session has a button that builds the route, finds a pool or finds a gym.</span></div></li>
+          <li><span class="tick">2</span><div><b>Reads your screenshots</b><span>Attach a Strava or Garmin screenshot. The coach compares it with the plan and ticks the session off. Location data is removed from the photo before it's sent.</span></div></li>
+          <li><span class="tick">3</span><div><b>Adjusts when life happens</b><span>If you're tired or sore, or rain is coming, it changes only the days ahead and keeps what you've done. For warning signs, it points you to a physio or doctor.</span></div></li>
+        </ul>
+      </div>
+
+      <div class="week" aria-label="Example of a training week from the coach">
+        <div class="week-head"><b>This week</b><span class="chip-label" style="color:var(--muted)">Example plan</span></div>
+        <div class="day done"><span class="d">Mon ✓</span><span class="s">Easy run<small>8 km · conversational pace</small></span><span class="w" aria-hidden="true">☀️</span></div>
+        <div class="day"><span class="d">Tue</span><span class="s">Swim technique<small>2 km · drills and steady 100s</small></span><span class="btn-sm">Find a pool</span></div>
+        <div class="day"><span class="d">Wed</span><span class="s">Gym strength<small>45 min · legs and core</small></span><span class="btn-sm">Find a gym</span></div>
+        <div class="day"><span class="d">Thu</span><span class="s">Tempo ride<small>40 km · 2 × 15 min hard</small></span><span class="w" aria-hidden="true">🌦️</span></div>
+        <div class="day"><span class="d">Sat</span><span class="s">Long brick<small>80 km ride + 5 km run</small></span><span class="btn-sm">Build ride leg</span></div>
+      </div>
     </div>
   </section>
-  <div class="legend" id="legend" aria-hidden="true">
-    <span><i class="lg lg-on"></i>On cycling path</span>
-    <span><i class="lg lg-off"></i>Road or other path</span>
-  </div>
+
+  <section id="how">
+    <div class="wrap">
+      <p class="kicker">How it works</p>
+      <h2>From the door to a route in three steps.</h2>
+      <ol class="steps">
+        <li><b>Drop a start</b><span>Search a place, use your location or tap the map. Add a finish, or leave it empty for a loop.</span></li>
+        <li><b>Set your target</b><span>Choose ride or run, a distance, a climb and your usual pace.</span></li>
+        <li><b>Pick and go</b><span>Compare the 3 best routes by distance, climb, weather and how much is on cycling paths. Then head out.</span></li>
+      </ol>
+      <div class="sources" aria-label="Data sources">
+        <span>LTA cycling paths</span><span>Mapbox</span><span>data.gov.sg weather</span><span>NEA outlook</span><span>SportSG facilities</span><span>arrivelah bus times</span>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="wrap">
+      <div class="final">
+        <h2>Train smarter around the island.</h2>
+        <p>It runs in your browser, and no account is needed to start.</p>
+        <a class="btn btn-primary" href="app.html">
+          Open iloveyou3000man
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+    </div>
+  </section>
 </main>
 
-<script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
-<script src="config.js"></script>
-<script type="module" src="app.js"></script>
+<footer>
+  <div class="wrap foot">
+    <p>Routes come from Mapbox and LTA data, and elevation totals are estimates, so check any route before you ride or run it. The name is a nod to IRONMAN triathlon training; iloveyou3000man is not affiliated with IRONMAN.</p>
+    <nav aria-label="Footer">
+      <a href="app.html">App</a>
+      <a href="https://github.com/keithfykai/cyclical">GitHub</a>
+    </nav>
+  </div>
+</footer>
+
 </body>
 </html>
