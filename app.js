@@ -433,15 +433,21 @@ function updateLegend() {
   $("#legendOff").textContent = sheltered ? "Open" : "Road or other path";
   document.querySelector("#legend .lg-on").classList.toggle("lg-shelter", sheltered);
 }
-try { $("#preferShelter").checked = localStorage.getItem(SHELTER_PREF) === "1"; } catch {}
+// The sheltered walkway layer is on by default; turning it off is remembered.
+const SHELTER_LAYER_PREF = "showShelterLayer";
+const saveLayerPref = () => { try { localStorage.setItem(SHELTER_LAYER_PREF, $("#lyrShelter").checked ? "1" : "0"); } catch {} };
+try {
+  $("#preferShelter").checked = localStorage.getItem(SHELTER_PREF) === "1";
+  if (localStorage.getItem(SHELTER_LAYER_PREF) === "0") $("#lyrShelter").checked = false;
+} catch {}
 $("#preferShelter").addEventListener("change", () => {
   const on = $("#preferShelter").checked;
   try { localStorage.setItem(SHELTER_PREF, on ? "1" : "0"); } catch {}
-  if (on) $("#lyrShelter").checked = true;
+  if (on) { $("#lyrShelter").checked = true; saveLayerPref(); }
   syncShelterLayer();
   updateLegend();
 });
-$("#lyrShelter").addEventListener("change", syncShelterLayer);
+$("#lyrShelter").addEventListener("change", () => { saveLayerPref(); syncShelterLayer(); });
 
 // ---------- ActiveSG pools and gyms ----------
 // Locations only: ActiveSG's live crowd levels sit behind bot protection with no open feed,
@@ -1647,7 +1653,9 @@ const coachApi = {
 
 // ---------- Boot ----------
 updateHint();
-loadData().catch((err) => status(`Could not load the cycling path data: ${err.message}`, true));
+loadData()
+  .catch((err) => status(`Could not load the cycling path data: ${err.message}`, true))
+  .then(() => syncShelterLayer()); // sheltered walkways after the main data, when the layer is on
 loadFacilities("pool").catch((err) => ($("#poolHint").textContent = `Could not load the pool list: ${err.message}`));
 loadFacilities("gym").catch((err) => ($("#gymHint").textContent = `Could not load the gym list: ${err.message}`));
 loadWeather().catch((err) => renderWeather([err.message]));
