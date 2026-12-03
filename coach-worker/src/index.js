@@ -2,8 +2,8 @@
 // and makes ONE model call per request. The agent loop and the tools run in the browser.
 import { buildSystemPrompt } from "./prompt.js";
 import { TOOLS, TOOL_NAMES } from "./tools.js";
-import { LIMITS, corsHeaders, sanitizeMessages, pickReply } from "./guard.js";
-import { telegramWebhook, runDaily } from "./telegram/bot.js";
+import { LIMITS, corsHeaders, sanitizeMessages, pickReply, contextJson } from "./guard.js";
+import { telegramWebhook, telegramSetup, runDaily } from "./telegram/bot.js";
 
 // Same provider as lunch-uncle: OpenCode Go's OpenAI-compatible endpoint.
 const LLM_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
@@ -15,7 +15,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default {
   async fetch(request, env) {
     // Telegram's webhook: no Origin header and no per-IP limit (it comes from Telegram's servers).
-    if (new URL(request.url).pathname === "/telegram") return telegramWebhook(request, env);
+    const path = new URL(request.url).pathname;
+    if (path === "/telegram") return telegramWebhook(request, env);
+    if (path === "/telegram/setup") return telegramSetup(request, env);
     const cors = corsHeaders(request.headers.get("origin"), env.ALLOWED_ORIGINS);
     const { pathname } = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
@@ -31,10 +33,11 @@ export default {
 
     const text = await request.text();
     if (text.length > LIMITS.bodyBytes) return json({ error: "The conversation is too long; start a new one." }, 413, cors);
-    let body, messages;
+    let body, messages, context;
     try {
       body = JSON.parse(text);
       messages = sanitizeMessages(body.messages, TOOL_NAMES);
+      context = contextJson(body.context);
     } catch (err) {
       return json({ error: `Bad request: ${err.message}` }, 400, cors);
     }
@@ -50,7 +53,7 @@ export default {
         },
         body: JSON.stringify({
           model: LLM_MODEL,
-          messages: [{ role: "system", content: buildSystemPrompt() }, ...messages],
+          messages: [{ role: "system", content: buildSystemPrompt(new Date(), context) }, ...messages],
           tools: TOOLS,
           max_tokens: MAX_TOKENS,
         }),

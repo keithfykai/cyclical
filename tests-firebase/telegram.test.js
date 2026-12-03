@@ -30,6 +30,10 @@ const server = http.createServer(async (req, res) => {
     sent.push(j);
     return reply(200, { ok: true, result: { message_id: sent.length } });
   }
+  if (req.url === `/bot${BOT_TOKEN}/setWebhook` || req.url === `/bot${BOT_TOKEN}/setMyCommands`) {
+    sent.push({ method: req.url.split("/").pop(), ...JSON.parse(body) });
+    return reply(200, { ok: true, result: true });
+  }
   if (req.url.startsWith("/bot")) return reply(401, { ok: false, description: "Unauthorized" });
   const today = sgtDate(Date.now());
   if (req.url === "/datagov/four-day-outlook") {
@@ -141,6 +145,17 @@ async function webhook(chatId, text, { secret = SECRET, username = "athlete" } =
 const lastTo = (chatId) => sent.filter((m) => m.chat_id === chatId).pop();
 let chatSeq = 7000 + Math.floor(Math.random() * 1000) * 10;
 const newChat = () => ++chatSeq;
+
+test("setup: registers the webhook with the secret, only with the secret", async () => {
+  const call = (secret) => worker.fetch(new Request("https://coach.example/telegram/setup", { method: "POST", headers: { "x-setup-secret": secret } }), ENV);
+  assert.equal((await call("nope")).status, 403);
+  const res = await call(SECRET);
+  assert.equal(res.status, 200);
+  const hook = sent.find((m) => m.method === "setWebhook");
+  assert.equal(hook.url, "https://coach.example/telegram");
+  assert.equal(hook.secret_token, SECRET);
+  assert.deepEqual(sent.find((m) => m.method === "setMyCommands").commands.map((c) => c.command), ["today", "tomorrow", "stop"]);
+});
 
 // ---------- Rules ----------
 

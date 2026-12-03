@@ -90,18 +90,18 @@ npx wrangler secret put TELEGRAM_BOT_TOKEN
 ```
 
 ```bash
-export TELEGRAM_WEBHOOK_SECRET=$(openssl rand -hex 24)
-printf %s "$TELEGRAM_WEBHOOK_SECRET" | npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
+openssl rand -hex 24 > ~/.iloveyou3000man-webhook-secret && chmod 600 ~/.iloveyou3000man-webhook-secret
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET < ~/.iloveyou3000man-webhook-secret
 ```
 
 ```bash
 npx wrangler secret put GOOGLE_SERVICE_ACCOUNT < path/to/service-account.json
 ```
 
-5. Deploy (`npx wrangler deploy`), then point the bot at the Worker. Run this in the same shell as step 4, after `export TELEGRAM_BOT_TOKEN=...` (the token from step 1):
+5. Deploy (`npx wrangler deploy`), then have the Worker register its own webhook and command menu. The bot token never leaves Cloudflare:
 
 ```bash
-curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" -d url=https://<worker>.<account>.workers.dev/telegram -d secret_token=$TELEGRAM_WEBHOOK_SECRET -d 'allowed_updates=["message"]'
+curl -s -X POST https://<worker>.<account>.workers.dev/telegram/setup -H "x-setup-secret: $(cat ~/.iloveyou3000man-webhook-secret)"
 ```
 
 6. Add a repository variable `TELEGRAM_BOT` (the bot's username without the @) so the site shows **Connect Telegram**. Locally, set `TELEGRAM_BOT` in `config.js`.

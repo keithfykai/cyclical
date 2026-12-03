@@ -153,6 +153,36 @@ export async function handleUpdate(env, update, { send = true } = {}) {
   return reply;
 }
 
+async function botApi(env, method, body) {
+  const base = env.TELEGRAM_API_BASE || "https://api.telegram.org";
+  const r = await fetch(`${base}/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  return { method, ok: !!j.ok, description: j.description || null };
+}
+
+/**
+ * POST /telegram/setup with header X-Setup-Secret: <TELEGRAM_WEBHOOK_SECRET>. Points the bot's
+ * webhook at this Worker's /telegram and sets the command menu, so the token never leaves Cloudflare.
+ */
+export async function telegramSetup(request, env) {
+  const secret = String(env.TELEGRAM_WEBHOOK_SECRET || "").trim();
+  if (request.method !== "POST" || !secret || !sameSecret(request.headers.get("x-setup-secret"), secret)) {
+    return new Response("Forbidden", { status: 403 });
+  }
+  const url = new URL("/telegram", request.url).toString();
+  const results = [
+    await botApi(env, "setWebhook", { url, secret_token: secret, allowed_updates: ["message"], drop_pending_updates: true }),
+    await botApi(env, "setMyCommands", { commands: [
+      { command: "today", description: "Today's session" },
+      { command: "tomorrow", description: "Tomorrow's session" },
+      { command: "stop", description: "Stop morning messages and unlink" },
+    ] }),
+  ];
+  return new Response(JSON.stringify({ url, results }), { status: results.every((r) => r.ok) ? 200 : 502, headers: { "content-type": "application/json" } });
+}
+
 /** The webhook endpoint. Always 200 once the secret checks out, so Telegram doesn't retry forever. */
 export async function telegramWebhook(request, env) {
   if (request.method !== "POST") return new Response("Not found", { status: 404 });
