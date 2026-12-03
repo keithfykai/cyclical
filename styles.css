@@ -552,7 +552,8 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 @media (max-width: 420px) { .pf-form fieldset { grid-template-columns: 1fr; } }
 
 /* ---------- AI Coach: photos and plan updates ---------- */
-.coach-attach { align-self: flex-end; width: 38px; height: 38px; }
+/* Square icon button: no text padding (the general .coach-form button rule would push the icon off-centre). */
+.coach-form .coach-attach { align-self: flex-end; flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; }
 .coach-attach:disabled { opacity: .45; cursor: default; }
 .coach-photos { display: flex; gap: 8px; padding: 8px 14px 0; flex-wrap: wrap; }
 .coach-photos[hidden] { display: none; }
