@@ -93,7 +93,7 @@ export async function buildRaceList(now = Date.now(), fetchImpl = fetch) {
   const notes = [];
   let tsg = [];
   try {
-    const r = await fetchImpl(TSG_URL, { headers: { "user-agent": "iloveyou3000man-race-list/1.0 (+https://cyclical-ten.vercel.app)" } });
+    const r = await fetchImpl(TSG_URL, { headers: { "user-agent": "cyclical-race-list/1.0 (+https://cyclical-ten.vercel.app)" } });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const pages = await r.json();
     tsg = parseTsgCalendar((pages[0] && pages[0].content && pages[0].content.rendered) || "", today);

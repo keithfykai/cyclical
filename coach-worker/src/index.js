@@ -1,4 +1,4 @@
-// AI Coach proxy for iloveyou3000man. Holds the model key, adds the system prompt and tool list,
+// AI Coach proxy for Cyclical. Holds the model key, adds the system prompt and tool list,
 // and makes ONE model call per request. The agent loop and the tools run in the browser.
 import { buildSystemPrompt } from "./prompt.js";
 import { TOOLS, TOOL_NAMES } from "./tools.js";

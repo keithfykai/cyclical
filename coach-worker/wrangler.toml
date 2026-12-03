@@ -1,3 +1,5 @@
+# The Worker keeps its original Cloudflare name: it sets the live URL that the sites, Vercel and
+# the Telegram webhook use. The app itself is called Cyclical.
 name = "iloveyou3000man-coach"
 main = "src/index.js"
 compatibility_date = "2025-08-01"

@@ -145,7 +145,7 @@ export function dayPlan(plan, date) {
 export function dayMessage({ plan, date, when = "Today", outlook = "", lightning = null, appUrl = "" }) {
   const day = dayPlan(plan, date);
   const head = `<b>${escapeHtml(when)}, ${escapeHtml(dayLabel(date))}</b>`;
-  const link = appUrl ? `\n\n<a href="${escapeHtml(appUrl)}">Open iloveyou3000man</a>` : "";
+  const link = appUrl ? `\n\n<a href="${escapeHtml(appUrl)}">Open Cyclical</a>` : "";
   if (day.kind === "none") return `${head}\nThere's no session in your plan for this day. Ask the AI Coach for a plan in the app.${link}`;
   if (day.kind === "stale") return `${head}\nYour training plan has ended. Ask the AI Coach for next week's plan.${link}`;
   if (day.kind === "rest") return `${head}\n😴 Rest day. Easy walking, stretching and sleep count as training today.${outlook ? `\n\n${escapeHtml(outlook)}` : ""}${link}`;
@@ -167,7 +167,7 @@ export function dayMessage({ plan, date, when = "Today", outlook = "", lightning
 }
 
 export const HELP_TEXT =
-  "I'm your iloveyou3000man coach. Every morning at about 5:30 I send the day's session from your plan.\n\n" +
+  "I'm your Cyclical coach. Every morning at about 5:30 I send the day's session from your plan.\n\n" +
   "/today: today's session\n/tomorrow: tomorrow's session\n/stop: stop the messages and unlink this chat";
 
 export const NOT_LINKED_TEXT =

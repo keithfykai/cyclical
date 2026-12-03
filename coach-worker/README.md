@@ -1,6 +1,6 @@
 # AI Coach Worker
 
-A Cloudflare Worker that sits between the iloveyou3000man site and the AI model. It uses the same provider as lunch-uncle: OpenCode Go's OpenAI-compatible endpoint with `deepseek-v4.1-flash`.
+A Cloudflare Worker that sits between the Cyclical site and the AI model. It uses the same provider as lunch-uncle: OpenCode Go's OpenAI-compatible endpoint with `deepseek-v4.1-flash`.
 
 ## Request flow
 

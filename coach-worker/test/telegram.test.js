@@ -108,7 +108,7 @@ test("dayMessage: a training day, escaped, with weather, lightning and the app l
   assert.match(text, /🏊 <b>Recovery swim<\/b>\n1500 m · 35 min · easy/);
   assert.match(text, /⛈️ Thundery showers in the afternoon, 24–32°C/);
   assert.match(text, /⚡ Lightning right now: 2 strikes across Singapore/);
-  assert.match(text, /<a href="https:\/\/example.org\/app\/">Open iloveyou3000man<\/a>$/);
+  assert.match(text, /<a href="https:\/\/example.org\/app\/">Open Cyclical<\/a>$/);
   assert.ok(!/<Mandai>/.test(text));
 });
 

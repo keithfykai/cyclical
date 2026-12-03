@@ -1,6 +1,6 @@
-# iloveyou3000man
+# Cyclical
 
-A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. Swim mode lists the nearest public swimming pools, and a separate section lists ActiveSG gyms. The name is a nod to IRONMAN triathlon training; the app is not affiliated with IRONMAN.
+A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. Swim mode lists the nearest public swimming pools, and a separate section lists ActiveSG gyms. It's built for triathlon training, up to IRONMAN distance, and is not affiliated with IRONMAN.
 
 Live site: https://keithfykai.github.io/cyclical/ (landing page). The app itself is at https://keithfykai.github.io/cyclical/app.html.
 

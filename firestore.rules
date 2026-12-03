@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// iloveyou3000man: each signed-in athlete can read and write only their own data.
+// Cyclical: each signed-in athlete can read and write only their own data.
 //   users/{uid}             { profile: map, plan: map|null, home: map|null, updatedAt }
 //   users/{uid}/coach/chat  { data: string (JSON, at most 900,000 characters), updatedAt }
 //   users/{uid}.telegram    { chat_id, username, linkedAt }  set only by the coach Worker (service
