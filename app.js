@@ -44,15 +44,16 @@ if (!window.mapboxgl || !TOKEN) {
   throw new Error("Mapbox GL not available");
 }
 mapboxgl.accessToken = TOKEN;
-const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-const styleUrl = () => (darkQuery.matches ? "mapbox://styles/mapbox/dark-v11" : "mapbox://styles/mapbox/light-v11");
+// The map follows the app's theme (dark by default, switched by theme.js), not the system setting.
+const isDark = () => document.documentElement.dataset.theme !== "light";
+const styleUrl = () => (isDark() ? "mapbox://styles/mapbox/dark-v11" : "mapbox://styles/mapbox/light-v11");
 const map = new mapboxgl.Map({
   container: "map", style: styleUrl(), center: SG_CENTRE, zoom: 11.2,
   maxBounds: [[103.45, 1.1], [104.2, 1.6]],
 });
 map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-left");
 map.addControl(new mapboxgl.ScaleControl({ unit: "metric" }), "bottom-right");
-darkQuery.addEventListener("change", () => map.setStyle(styleUrl()));
+window.addEventListener("themechange", () => map.setStyle(styleUrl()));
 
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const empty = () => ({ type: "FeatureCollection", features: [] });
@@ -97,6 +98,15 @@ function addLayers() {
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": css("--park"), "line-width": 4, "line-opacity": 0.85, "line-dasharray": [1, 1.5] },
   });
+  map.addSource("roads", { type: "geojson", data: (state.roads && state.roads.geo) || empty() });
+  map.addLayer({
+    id: "roads", type: "line", source: "roads",
+    layout: { "line-cap": "round", "line-join": "round", visibility: vis("#lyrRoads") },
+    paint: {
+      "line-color": css("--road"), "line-opacity": 0.55,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 2.5, 17, 5],
+    },
+  }, "alts");
   map.addSource("shelter", { type: "geojson", data: (state.shelter && state.shelter.geo) || empty() });
   map.addLayer({
     id: "shelter", type: "line", source: "shelter",
@@ -429,8 +439,11 @@ function syncShelterLayer() {
 function updateLegend() {
   const sheltered = preferShelter();
   $("#legend").hidden = !(state.mode === "ride" || sheltered);
-  $("#legendOn").textContent = sheltered ? "Sheltered walkway" : "On cycling path";
-  $("#legendOff").textContent = sheltered ? "Open" : "Road or other path";
+  const paths = state.mode === "ride" && $("#preferPaths").checked;
+  const roads = state.mode === "ride" && $("#preferRoads").checked;
+  $("#legendOn").textContent = sheltered ? "Sheltered walkway"
+    : paths && roads ? "On cycling path or main road" : roads ? "On main road" : "On cycling path";
+  $("#legendOff").textContent = sheltered ? "Open" : roads && !paths ? "Other road or path" : "Road or other path";
   document.querySelector("#legend .lg-on").classList.toggle("lg-shelter", sheltered);
 }
 // The sheltered walkway layer is on by default; turning it off is remembered.
@@ -448,6 +461,52 @@ $("#preferShelter").addEventListener("change", () => {
   updateLegend();
 });
 $("#lyrShelter").addEventListener("change", () => { saveLayerPref(); syncShelterLayer(); });
+
+// ---------- Ride preferences: cycling paths and/or main roads ----------
+// Main roads are OSM trunk, primary and secondary roads (data/main-roads.geojson, built by
+// scripts/prepare_main_roads.py). Expressways are excluded: cycling on them is illegal.
+const RIDE_PREFS = "ridePrefs";
+state.roads = null;
+let roadsLoading = null;
+function loadRoads() {
+  if (state.roads) return Promise.resolve(state.roads);
+  if (!roadsLoading) {
+    roadsLoading = fetch("data/main-roads.geojson")
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((geo) => {
+        const lines = [];
+        for (const f of geo.features) for (const l of f.geometry.coordinates) lines.push(l);
+        const verts = [];
+        for (const l of lines) { for (let i = 0; i < l.length; i += 2) verts.push(l[i]); verts.push(l.at(-1)); }
+        state.roads = { geo, segIndex: L.buildSegmentIndex(lines), grid: L.buildPointGrid(verts) };
+        setData("roads", geo);
+        return state.roads;
+      })
+      .catch((err) => { roadsLoading = null; throw err; });
+  }
+  return roadsLoading;
+}
+const preferPaths = () => state.mode === "ride" && $("#preferPaths").checked;
+const preferRoads = () => state.mode === "ride" && $("#preferRoads").checked;
+function syncRoadsLayer() {
+  const on = $("#lyrRoads").checked;
+  if (on) loadRoads().catch((err) => status(`Could not load main roads: ${err.message}`, true));
+  if (map.getLayer("roads")) map.setLayoutProperty("roads", "visibility", on ? "visible" : "none");
+}
+function saveRidePrefs() {
+  try { localStorage.setItem(RIDE_PREFS, JSON.stringify({ paths: $("#preferPaths").checked, roads: $("#preferRoads").checked })); } catch {}
+}
+try {
+  const p = JSON.parse(localStorage.getItem(RIDE_PREFS) || "null");
+  if (p) { $("#preferPaths").checked = p.paths !== false; $("#preferRoads").checked = !!p.roads; }
+} catch {}
+$("#preferPaths").addEventListener("change", () => { saveRidePrefs(); updateLegend(); });
+$("#preferRoads").addEventListener("change", () => {
+  saveRidePrefs();
+  if ($("#preferRoads").checked) { $("#lyrRoads").checked = true; syncRoadsLayer(); }
+  updateLegend();
+});
+$("#lyrRoads").addEventListener("change", syncRoadsLayer);
 
 // ---------- ActiveSG pools and gyms ----------
 // Locations only: ActiveSG's live crowd levels sit behind bot protection with no open feed,
@@ -1227,8 +1286,16 @@ async function runSeed(seed, start, want, onRequest) {
   let best = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     const reach = Math.max(300, scale * 0.15);
+    // Rides: snap each shaping point to the nearest preferred network (cycling paths, main roads, or both).
+    const rideSnap = (p) => {
+      const r = Math.max(400, scale * 0.2);
+      const cands = [];
+      if (want.paths) cands.push(L.nearestPoint(state.vertexGrid, p, r));
+      if (want.roads && state.roads) cands.push(L.nearestPoint(state.roads.grid, p, r));
+      return cands.filter(Boolean).sort((a, b) => L.haversine(p, a) - L.haversine(p, b))[0] || null;
+    };
     let wps = seed.shape(scale).map((p) =>
-      (want.shelter && L.nearestPoint(state.shelter.grid, p, Math.max(400, scale * 0.25))) || snap(p, reach));
+      (want.shelter && L.nearestPoint(state.shelter.grid, p, Math.max(400, scale * 0.25))) || rideSnap(p) || snap(p, reach));
     let climb = null;
     if (seed.hill) ({ wps, climb } = addClimb(wps, want));
     onRequest();
@@ -1262,14 +1329,24 @@ async function analyse(r, mode = state.mode) {
   const samples = L.resample(r.coords, 25);
   // For sheltered runs, "coverage" is the share under cover; otherwise the share on cycling paths.
   const sheltered = preferShelter() && !!state.shelter;
-  const cov = sheltered ? L.coverage(state.shelter.segIndex, samples, 12) : L.coverage(state.segIndex, samples, 15);
+  let cov, pathCov = null, roadCov = null;
+  if (sheltered) cov = L.coverage(state.shelter.segIndex, samples, 12);
+  else {
+    // Rides: coverage on cycling paths, and on main roads when that's preferred. "coverage" (used
+    // for ranking and colour) is the share on whichever networks the rider prefers.
+    const paths = L.coverage(state.segIndex, samples, 15);
+    const roads = preferRoads() && state.roads ? L.coverage(state.roads.segIndex, samples, 15) : null;
+    pathCov = paths.fraction;
+    roadCov = roads ? roads.fraction : null;
+    cov = roads ? (preferPaths() ? L.unionFlags(paths.flags, roads.flags) : roads) : paths;
+  }
   const elevRaw = await elevations(samples);
   // Calibrated on known routes: ~375 m smoothing and a 5 m threshold keep flat East Coast Park
   // near zero while a Mount Faber climb still reads close to its true ~85 m.
   const elev = L.smooth(elevRaw, 15);
   const { gain, loss } = L.elevationGain(elev, 5);
   return {
-    ...r, mode, sheltered, samples, elev, flags: cov.flags, coverage: cov.fraction,
+    ...r, mode, sheltered, samples, elev, flags: cov.flags, coverage: cov.fraction, pathCov, roadCov,
     gain, loss, retrace: L.retraceFraction(samples), distance: samples.at(-1).d,
   };
 }
@@ -1286,8 +1363,17 @@ $("#form").addEventListener("submit", async (e) => {
   const want = {
     distance: Math.max(M.floor, +$("#dist").value || M.def) * 1000,
     gain: Math.max(0, +$("#gain").value || 0),
-    pathWeight: M.pathWeight, // preference for official cycling paths when ranking (rides only)
+    pathWeight: M.pathWeight, // preference for the rider's chosen networks when ranking (rides only)
   };
+  if (state.mode === "ride") {
+    want.paths = preferPaths();
+    want.roads = preferRoads();
+    if (want.roads) {
+      status("Loading main roads…");
+      try { await loadRoads(); } catch (err) { return status(`Could not load main roads: ${err.message}`, true); }
+    }
+    if (!want.paths && !want.roads) want.pathWeight = 0; // no preference: rank on distance and climb only
+  }
   if (preferShelter()) {
     // Runs that prefer shelter rank by the share under cover instead.
     status("Loading sheltered walkways…");
@@ -1394,7 +1480,8 @@ function renderRouteList() {
     const time = isRun ? L.formatDuration((km * pace) / 60) : L.formatDuration(km / speed);
     const extra = isRun
       ? `<span>at ${L.formatPace(pace)} /km</span>${r.sheltered ? `<span>${pct}% sheltered</span>` : ""}`
-      : `<span>${pct}% on cycling paths</span>`;
+      : `<span>${Math.round((r.pathCov ?? r.coverage) * 100)}% on cycling paths</span>` +
+        (r.roadCov != null ? `<span>${Math.round(r.roadCov * 100)}% on main roads</span>` : "");
     const showBar = !isRun || r.sheltered;
     btn.innerHTML =
       `<span class="rank">${String.fromCharCode(65 + i)}</span>` +
@@ -1423,6 +1510,7 @@ function setMode(mode) {
   $("#speedField").hidden = mode !== "ride";
   $("#paceField").hidden = mode !== "run";
   $("#shelterField").hidden = mode !== "run";
+  $("#rideField").hidden = mode !== "ride";
   updateLegend();
   if (mode === "run" && $("#preferShelter").checked) { $("#lyrShelter").checked = true; syncShelterLayer(); }
   // Swim mode is a pool finder: no finish, targets or route building.
@@ -1587,6 +1675,7 @@ const coachApi = {
       finish: state.end ? $("#endQ").value || "set on the map" : state.start ? "same as start (loop)" : null,
       home_set: !!state.home,
       run_prefers_shelter: $("#preferShelter").checked,
+      ride_prefers: { cycling_paths: $("#preferPaths").checked, main_roads: $("#preferRoads").checked },
       ride_speed_kmh: Math.max(5, +$("#speed").value || 22),
       run_pace_min_per_km: L.formatPace(L.parsePace($("#pace").value) || 6),
       route_limits: { ride_km: [MODES.ride.floor, MODES.ride.rangeMax], run_km: [MODES.run.floor, MODES.run.rangeMax], ride_climb_m: [0, 1000] },
@@ -1653,9 +1742,11 @@ const coachApi = {
 
 // ---------- Boot ----------
 updateHint();
+updateLegend();
+if ($("#preferRoads").checked) $("#lyrRoads").checked = true;
 loadData()
   .catch((err) => status(`Could not load the cycling path data: ${err.message}`, true))
-  .then(() => syncShelterLayer()); // sheltered walkways after the main data, when the layer is on
+  .then(() => { syncShelterLayer(); syncRoadsLayer(); }); // optional layers after the main data, when they're on
 loadFacilities("pool").catch((err) => ($("#poolHint").textContent = `Could not load the pool list: ${err.message}`));
 loadFacilities("gym").catch((err) => ($("#gymHint").textContent = `Could not load the gym list: ${err.message}`));
 loadWeather().catch((err) => renderWeather([err.message]));

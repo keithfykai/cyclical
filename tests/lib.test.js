@@ -10,7 +10,7 @@ import {
   normalizeProfile, normalizePlan, sessionActions, coachText,
   authErrorMessage, userDocData, chatDocData, parseChatDoc,
   trainingPhase, planProgress, coachContext,
-  mergePlanSessions, setSessionDone, stripImages, METHODOLOGIES,
+  mergePlanSessions, setSessionDone, stripImages, METHODOLOGIES, unionFlags,
   trackProgress, samplesAhead, hazardsAhead, detourCandidates, minDistToLine, clearanceFrom, spliceDetour, liveStatusForModel,
 } from "../lib.js";
 
@@ -541,4 +541,11 @@ test("normalizeProfile: race location and a safe https race link", () => {
   assert.equal(normalizeProfile({}, { race_url: "javascript:alert(1)" }).race_url, undefined);
   assert.equal(normalizeProfile({}, { race_url: "http://insecure.example" }).race_url, undefined);
   assert.equal(normalizeProfile(p, { race_url: "" }).race_url, undefined);
+});
+
+test("unionFlags combines two networks' coverage", () => {
+  assert.deepEqual(unionFlags([true, false, false, true], [false, false, true, true]), { flags: [true, false, true, true], fraction: 0.75 });
+  assert.deepEqual(unionFlags(null, [true, false]), { flags: [true, false], fraction: 0.5 });
+  assert.deepEqual(unionFlags([false], null), { flags: [false], fraction: 0 });
+  assert.deepEqual(unionFlags(null, null), { flags: [], fraction: 0 });
 });

@@ -65,6 +65,20 @@ In the AI Coach's **My profile**:
   - **Norwegian threshold:** after Olav Aleksander Bu's coaching, scaled for age-groupers.
 - **Find your race:** searches upcoming races from the coach Worker's `/races` list, refreshed daily. It covers Triathlon Singapore's calendar plus a curated list for IRONMAN and 70.3 events (see `coach-worker/README.md`). Picking a race fills in its name, date, distance (when clear), location and website.
 
+## Ride preferences and light/dark mode
+
+- **Route preference (rides):** under "Your average speed" there are two options, which can be combined:
+  - **Prefer cycling paths** (on by default): steers rides onto LTA's cycling path network.
+  - **Prefer main roads:** steers rides onto Singapore's trunk, primary and secondary roads. These are wider and faster, with more traffic.
+
+  Shaping points snap to the nearest preferred network, and routes are ranked by the share on it. The route list shows "% on cycling paths" and, when main roads are preferred, "% on main roads". With neither ticked, routes are ranked on distance and climb only. Expressways are never used: cycling on them is illegal in Singapore, and Mapbox's cycling directions avoid them. `data/main-roads.geojson` (1.1 MB) is an OpenStreetMap extract (© OpenStreetMap contributors, ODbL), rebuilt with:
+
+```bash
+python3 scripts/prepare_main_roads.py
+```
+
+- **Light and dark mode:** the sun/moon button beside "Sign in" in the app, and in the landing page's top bar, switches the whole site. Dark is the default. The choice is saved in the browser and shared by both pages. The map switches between Mapbox's dark and light styles. A small inline script in each page's `<head>` applies the saved theme before the page draws (see `theme.js`).
+
 ## Sheltered runs
 
 In Run mode, **Prefer sheltered walkways** steers loops along covered linkways, corridors, void decks and overhead bridges. It's useful in rain or midday sun.

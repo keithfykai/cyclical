@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")==="light"?"light":"dark"}catch(e){document.documentElement.dataset.theme="dark"}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cyclical</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -87,6 +88,12 @@
           <label for="speed">Your average speed</label>
           <span class="num"><input id="speed" type="number" min="8" max="45" step="1" value="22" inputmode="numeric"> km/h</span>
         </div>
+        <fieldset class="field ride-prefs" id="rideField">
+          <legend>Route preference</legend>
+          <label class="toggle"><input type="checkbox" id="preferPaths" checked> Prefer cycling paths</label>
+          <label class="toggle"><input type="checkbox" id="preferRoads"> Prefer main roads</label>
+          <p class="hint">Main roads are wider, faster arterial roads, with more traffic. Expressways are never used: cycling on them is illegal in Singapore.</p>
+        </fieldset>
         <div class="field" id="paceField" hidden>
           <label for="pace">Your average pace</label>
           <span class="num"><input id="pace" type="text" value="6:00" inputmode="decimal" placeholder="6:00" aria-describedby="paceHint"> min/km</span>
@@ -186,6 +193,7 @@
       <label class="toggle"><input type="checkbox" id="lyrParking" checked> <span class="swatch sw-park"></span> Bicycle parking</label>
       <label class="toggle"><input type="checkbox" id="lyrPools"> <span class="swatch sw-wx">🏊</span> Public swimming pools</label>
       <label class="toggle"><input type="checkbox" id="lyrGyms"> <span class="swatch sw-wx">🏋️</span> ActiveSG gyms</label>
+      <label class="toggle"><input type="checkbox" id="lyrRoads"> <span class="swatch sw-road"></span> Main roads</label>
       <label class="toggle"><input type="checkbox" id="lyrShelter" checked> <span class="swatch sw-shelter"></span> Sheltered walkways</label>
       <label class="toggle"><input type="checkbox" id="lyrBail" checked> <span class="swatch sw-wx">🚏</span> Bail-out bus stops</label>
       <label class="toggle"><input type="checkbox" id="lyrWx" checked> <span class="swatch sw-wx">⛅</span> 2-hour forecast by area</label>
@@ -207,6 +215,8 @@
         <dd>Bus stop locations from <a href="https://busrouter.sg" target="_blank" rel="noopener">busrouter.sg</a> and live bus arrivals from <a href="https://arrivelah2.busrouter.sg" target="_blank" rel="noopener">arrivelah</a>, both community-run services built on LTA DataMall. Taxi availability from LTA via <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>. Routes home use Mapbox Directions.</dd>
         <dt>Sheltered walkways</dt>
         <dd>From the <a href="https://www.cowaymap.com/data" target="_blank" rel="noopener">Coway Map</a> walk network, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License 1.0</a>. The app’s <code>data/sheltered-walkways.geojson</code> is derived from it and shared under the same licence. © OpenStreetMap contributors; contains information from LTA DataMall (Covered Linkway, Footpath, Pedestrian Overhead Bridge / Underpass) and HDB Existing Building (data.gov.sg) under the Singapore Open Data Licence 1.0.</dd>
+        <dt>Main roads</dt>
+        <dd>Trunk, primary and secondary roads from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (© OpenStreetMap contributors, ODbL), extracted with the Overpass API. Expressways are left out.</dd>
         <dt>Cycling paths</dt>
         <dd>Cycling Path Network dataset, maintained by the Land Transport Authority (LTA).</dd>
         <dt>Bicycle parking</dt>
@@ -224,6 +234,7 @@
 <main class="map-wrap">
   <div id="map" aria-label="Map"></div>
   <div class="top-actions">
+    <button type="button" class="theme-btn" data-theme-toggle aria-label="Switch to light mode"></button>
     <button type="button" class="account-btn" id="accountBtn" aria-haspopup="dialog">Sign in</button>
     <button type="button" class="coach-btn" id="coachBtn" aria-expanded="false" aria-controls="coachPanel">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z"/></svg>
@@ -291,6 +302,7 @@
 </main>
 
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
+<script src="theme.js"></script>
 <script src="config.js"></script>
 <script type="module" src="app.js"></script>
 </body>

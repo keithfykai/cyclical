@@ -582,3 +582,23 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .pf-race-find { position: relative; }
 .pf-race-find .suggest { left: 0; right: 0; top: 64px; }
 .pf-race a { color: inherit; }
+
+/* ---------- Ride preferences and main roads ---------- */
+:root { --road: #8b5cf6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --road: #a78bfa; } }
+:root[data-theme="dark"] { --road: #a78bfa; }
+.sw-road { background: var(--road); }
+.ride-prefs { border: 0; padding: 0; margin: 0; display: grid; gap: 4px; }
+.ride-prefs legend { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 4px; }
+.ride-prefs .toggle { font-weight: 500; }
+.ride-prefs[hidden] { display: none; }
+
+/* ---------- Light / dark switch ---------- */
+.theme-btn {
+  display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+.theme-btn:hover { border-color: var(--brand); }
+.theme-btn:focus-visible { outline: 3px solid var(--focus, #2f7be8); outline-offset: 2px; }
+.theme-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }

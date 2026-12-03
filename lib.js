@@ -1109,3 +1109,10 @@ export function stripImages(messages) {
     return { role: "user", content: `${text}${n ? `\n[${n} photo${n > 1 ? "s" : ""} shared earlier; see the coach's reply about ${n > 1 ? "them" : "it"}]` : ""}`.trim() };
   });
 }
+
+/** Samples on either of two networks: { flags, fraction }. Either list may be null. */
+export function unionFlags(a, b) {
+  const base = a || b || [];
+  const flags = base.map((_, i) => !!((a && a[i]) || (b && b[i])));
+  return { flags, fraction: flags.length ? flags.filter(Boolean).length / flags.length : 0 };
+}
