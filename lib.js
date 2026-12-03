@@ -434,3 +434,356 @@ export function toGPX(name, samples, elev) {
 </gpx>
 `;
 }
+
+// ---------- Getting home ----------
+
+/**
+ * Bus stops within maxDist metres of p, nearest first.
+ * `stops` is {code: [lng, lat, name, road]}, as written by scripts/prepare_bus_stops.py.
+ */
+export function nearestStops(stops, p, maxDist = 500, limit = 2) {
+  const out = [];
+  for (const [code, s] of Object.entries(stops || {})) {
+    const d = haversine(p, [s[0], s[1]]);
+    if (d <= maxDist) out.push({ code, p: [s[0], s[1]], name: s[2], road: s[3] || "", d });
+  }
+  return out.sort((a, b) => a.d - b.d).slice(0, limit);
+}
+
+/** How full a bus is, from the arrival feed's load code. */
+export const BUS_LOAD = { SEA: "Seats", SDA: "Standing", LSD: "Packed" };
+
+/**
+ * Turn an arrival feed's services into rows sorted by the next arrival.
+ * Each row: { no, mins: [next, following], load, accessible }. Minutes are rounded and never negative.
+ * Services with no live next bus are left out.
+ */
+export function nextBuses(services, limit = 8) {
+  const mins = (a) => (a && Number.isFinite(a.duration_ms) ? Math.max(0, Math.round(a.duration_ms / 60000)) : null);
+  return (services || [])
+    .map((s) => {
+      const first = mins(s.next);
+      if (first === null) return null;
+      const second = mins(s.subsequent);
+      return {
+        no: s.no,
+        mins: second === null ? [first] : [first, second],
+        load: BUS_LOAD[s.next.load] || "",
+        accessible: s.next.feature === "WAB",
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.mins[0] - b.mins[0] || String(a.no).localeCompare(String(b.no), "en", { numeric: true }))
+    .slice(0, limit);
+}
+
+/** Count of taxis within radius metres of p, and the distance to the closest one ([lng, lat] coords). */
+export function taxisNear(coords, p, radius = 1000) {
+  let count = 0, nearest = Infinity;
+  for (const c of coords || []) {
+    const d = haversine(p, c);
+    if (d <= radius) count++;
+    if (d < nearest) nearest = d;
+  }
+  return { count, nearest: Number.isFinite(nearest) ? nearest : null };
+}
+
+export function taxiLevel(count) {
+  return count >= 30 ? "Plenty" : count >= 10 ? "Good" : count >= 1 ? "Few" : "None";
+}
+
+/** Walking minutes for a distance, at an easy post-workout 80 m per minute. */
+export function walkMinutes(meters) {
+  return Math.max(1, Math.round(meters / 80));
+}
+
+// ---------- Live rain and lightning ----------
+
+/** Rain level from a station's 5-minute total in mm. */
+export function rainLevel(mm) {
+  return !(mm > 0) ? "Dry" : mm < 0.5 ? "Light" : mm < 2 ? "Moderate" : "Heavy";
+}
+
+/** Distance in metres from p to the closest of points. */
+export function minDistTo(p, points) {
+  let best = Infinity;
+  for (const q of points) best = Math.min(best, haversine(p, q));
+  return best;
+}
+
+/**
+ * Live rain near some points ([lng, lat], e.g. a start or samples along a route).
+ * stations: [{ id, name, location: { latitude, longitude } }]; values: [{ stationId, value }].
+ * Returns the station nearest the first point and the wettest station within radius of any point.
+ * With no points, `nearest` is null and `wettest` is island-wide.
+ */
+export function rainNear(stations, values, points, radius = 3000) {
+  const byId = new Map((values || []).map((v) => [v.stationId, +v.value || 0]));
+  const rows = (stations || [])
+    .filter((s) => byId.has(s.id))
+    .map((s) => ({ name: s.name, p: [s.location.longitude, s.location.latitude], value: byId.get(s.id) }));
+  const pts = points || [];
+  let nearest = null;
+  if (pts.length) {
+    for (const r of rows) {
+      const d = haversine(pts[0], r.p);
+      if (!nearest || d < nearest.d) nearest = { ...r, d };
+    }
+  }
+  const pool = pts.length ? rows.filter((r) => minDistTo(r.p, pts) <= radius) : rows;
+  const wettest = pool.reduce((a, r) => (!a || r.value > a.value ? r : a), null);
+  return { nearest, wettest, stations: pool.length, wet: pool.filter((r) => r.value > 0).length };
+}
+
+/**
+ * Lightning strikes within radius of any point. Readings carry location.latitude/longitude
+ * (numbers or decimal strings) and type "G" (cloud-to-ground) or "C" (cloud-to-cloud).
+ * With no points, every strike counts. `nearest` is metres to the closest strike, or null.
+ */
+export function strikesNear(readings, points, radius = 10000) {
+  let total = 0, ground = 0, nearest = null;
+  const pts = points || [];
+  for (const r of readings || []) {
+    const lat = parseFloat(r && r.location && r.location.latitude);
+    const lng = parseFloat(r && r.location && r.location.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const d = pts.length ? minDistTo([lng, lat], pts) : 0;
+    if (d > radius) continue;
+    total++;
+    const t = String(r.type || r.text || "");
+    if (t === "G" || /ground/i.test(t)) ground++;
+    if (pts.length && (nearest === null || d < nearest)) nearest = d;
+  }
+  return { total, ground, nearest };
+}
+
+/** Short text for each flood alert, from whichever descriptive field a reading carries. */
+export function floodTexts(readings) {
+  const pick = (r) => {
+    if (!r || typeof r !== "object") return "";
+    for (const k of ["headline", "description", "areaDesc", "text", "location", "name"]) {
+      if (typeof r[k] === "string" && r[k].trim()) return r[k].trim();
+    }
+    if (r.area && typeof r.area.areaDesc === "string") return r.area.areaDesc.trim();
+    return "";
+  };
+  return (readings || []).map((r) => pick(r) || "Flood alert");
+}
+
+// ---------- Bail-out points ----------
+
+/**
+ * Bus stops spaced along a route, for cutting a session short.
+ * samples: [{ p, d }] along the route; grid: buildPointGrid over [lng, lat, code] stop points.
+ * Every `every` metres, picks the stop closest to the route within `window` of that distance
+ * (preferring stops near the target distance), at most `maxOff` metres off the route.
+ * Skips the last `skipEnd` metres, where the finish is close anyway, and never repeats a stop.
+ * Returns [{ code, p, d, off }], d being the distance along the route in metres.
+ */
+export function bailOuts(samples, grid, { every = 3000, maxOff = 300, skipEnd = 1000 } = {}) {
+  if (!samples || samples.length < 2 || !grid) return [];
+  const total = samples.at(-1).d;
+  const win = every * 0.4;
+  const used = new Set();
+  const out = [];
+  for (let t = every; t < total - skipEnd; t += every) {
+    let best = null;
+    for (const s of samples) {
+      if (Math.abs(s.d - t) > win) continue;
+      const q = nearestPoint(grid, s.p, maxOff);
+      if (!q || used.has(q[2])) continue;
+      const off = haversine(s.p, q);
+      const score = off + Math.abs(s.d - t) * 0.1;
+      if (!best || score < best.score) best = { code: q[2], p: [q[0], q[1]], d: s.d, off, score };
+    }
+    if (best) {
+      used.add(best.code);
+      out.push({ code: best.code, p: best.p, d: best.d, off: best.off });
+    }
+  }
+  return out;
+}
+
+// ---------- AI Coach: profile, plans and message text ----------
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const clampNum = (v, lo, hi) => (Number.isFinite(+v) && v !== "" && v !== null ? Math.min(hi, Math.max(lo, +v)) : undefined);
+const cut = (s, n) => (typeof s === "string" ? s.trim().slice(0, n) : undefined);
+const isoDate = (s) => (typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : undefined);
+const dayName = (s) => {
+  const t = typeof s === "string" ? s.trim().toLowerCase() : "";
+  return DAYS.find((d) => d.toLowerCase() === t || d.slice(0, 3).toLowerCase() === t);
+};
+
+/** Merge an update from the coach into a saved athlete profile, keeping only known, sane fields. */
+export function normalizeProfile(saved, update) {
+  const out = { ...(saved || {}) };
+  const u = update || {};
+  const set = (k, v) => { if (v !== undefined) out[k] = v; };
+  if (["sprint", "olympic", "70.3", "ironman", "none"].includes(u.race_type)) out.race_type = u.race_type;
+  if (u.race_date === "") delete out.race_date; else set("race_date", isoDate(u.race_date));
+  set("weekly_hours", clampNum(u.weekly_hours, 1, 40));
+  set("long_ride_km", clampNum(u.long_ride_km, 0, 400));
+  set("long_run_km", clampNum(u.long_run_km, 0, 60));
+  if (["beginner", "intermediate", "strong"].includes(u.swim_level)) out.swim_level = u.swim_level;
+  set("rest_day", dayName(u.rest_day));
+  if (Array.isArray(u.long_days)) {
+    const days = [...new Set(u.long_days.map(dayName).filter(Boolean))];
+    if (days.length) out.long_days = days;
+  }
+  set("notes", cut(u.notes, 400));
+  return out;
+}
+
+export const PLAN_SPORTS = ["ride", "run", "swim", "brick", "strength", "rest"];
+const PLAN_LIMITS = { ride: [3, 150], run: [1, 50], elevation: [0, 1000], swim: [100, 10000] };
+
+/**
+ * Check a plan from the coach. Sessions are sorted by date, unknown sports dropped and
+ * distances kept to what the app can build. Returns { plan, warnings }.
+ */
+export function normalizePlan(raw) {
+  const warnings = [];
+  const r = raw || {};
+  const sessions = [];
+  for (const s of Array.isArray(r.sessions) ? r.sessions.slice(0, 14) : []) {
+    if (!s || !PLAN_SPORTS.includes(s.sport) || !isoDate(s.date)) { warnings.push("Skipped a session with no valid sport or date."); continue; }
+    const out = { date: s.date, sport: s.sport, title: cut(s.title, 80) || s.sport };
+    const opt = (k, v) => { if (v !== undefined) out[k] = v; };
+    opt("time_of_day", ["early_morning", "morning", "evening", "any"].includes(s.time_of_day) ? s.time_of_day : undefined);
+    opt("intensity", cut(s.intensity, 20));
+    if (s.sport !== "rest" && +s.duration_min > 0) opt("duration_min", clampNum(s.duration_min, 5, 600));
+    opt("details", cut(s.details, 600));
+    const km = (v, [lo, hi], what) => {
+      const n = clampNum(v, lo, hi);
+      if (n !== undefined && n !== +v) warnings.push(`${what} on ${s.date} changed from ${v} to ${n} km to fit the route builder.`);
+      return n;
+    };
+    if (s.sport === "ride" || s.sport === "run") opt("distance_km", km(s.distance_km, PLAN_LIMITS[s.sport], s.sport === "ride" ? "Ride" : "Run"));
+    if (s.sport === "ride" || s.sport === "brick") opt("elevation_m", clampNum(s.elevation_m, ...PLAN_LIMITS.elevation));
+    if (s.sport === "brick") {
+      opt("ride_km", km(s.ride_km, PLAN_LIMITS.ride, "Brick ride"));
+      opt("run_km", km(s.run_km, PLAN_LIMITS.run, "Brick run"));
+    }
+    if (s.sport === "swim") opt("swim_m", clampNum(s.swim_m, ...PLAN_LIMITS.swim));
+    sessions.push(out);
+  }
+  sessions.sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    plan: {
+      title: cut(r.title, 80) || "Your training week",
+      week_start: isoDate(r.week_start) || (sessions[0] && sessions[0].date) || "",
+      focus: cut(r.focus, 240) || "",
+      sessions,
+    },
+    warnings,
+  };
+}
+
+/**
+ * What a session's Build button does: build a route ({ action: "route", mode, km, gain }),
+ * a brick's two legs, show pools, show gyms, or nothing for rest days.
+ */
+export function sessionActions(s) {
+  if (!s) return [];
+  const gain = Math.round(s.elevation_m || 0);
+  if ((s.sport === "ride" || s.sport === "run") && s.distance_km) {
+    return [{ action: "route", mode: s.sport, km: Math.round(s.distance_km), gain: s.sport === "ride" ? gain : 0, label: "Build this route" }];
+  }
+  if (s.sport === "brick") {
+    const out = [];
+    if (s.ride_km) out.push({ action: "route", mode: "ride", km: Math.round(s.ride_km), gain, label: "Build ride leg" });
+    if (s.run_km) out.push({ action: "route", mode: "run", km: Math.round(s.run_km), gain: 0, label: "Build run leg" });
+    return out;
+  }
+  if (s.sport === "swim") return [{ action: "pools", label: "Find a pool" }];
+  if (s.sport === "strength") return [{ action: "gyms", label: "Find a gym" }];
+  return [];
+}
+
+/** Coach text to HTML: escaped, with **bold**, line breaks and "- " bullet lists. */
+export function coachText(text) {
+  const escape = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const inline = (s) => escape(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  const out = [];
+  let list = null;
+  for (const line of String(text || "").replace(/\r/g, "").split("\n")) {
+    const m = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)$/);
+    if (m) { (list = list || []).push(`<li>${inline(m[1])}</li>`); continue; }
+    if (list) { out.push(`<ul>${list.join("")}</ul>`); list = null; }
+    if (line.trim()) out.push(`<p>${inline(line.replace(/^#+\s*/, ""))}</p>`);
+  }
+  if (list) out.push(`<ul>${list.join("")}</ul>`);
+  return out.join("");
+}
+
+// ---------- Accounts: Firebase errors and Firestore documents ----------
+
+/** A short, human message for a Firebase Auth error code, or null when nothing should be shown. */
+export function authErrorMessage(code) {
+  const m = {
+    "auth/invalid-credential": "That email and password don’t match an account.",
+    "auth/wrong-password": "That email and password don’t match an account.",
+    "auth/user-not-found": "That email and password don’t match an account.",
+    "auth/invalid-email": "That email address doesn’t look right.",
+    "auth/missing-password": "Enter your password.",
+    "auth/email-already-in-use": "There’s already an account with that email. Sign in instead.",
+    "auth/weak-password": "Use a password of at least 6 characters.",
+    "auth/too-many-requests": "Too many attempts. Wait a few minutes and try again.",
+    "auth/network-request-failed": "Can’t reach the sign-in service. Check your connection.",
+    "auth/popup-blocked": "Your browser blocked the Google sign-in window. Allow pop-ups for this site and try again.",
+    "auth/account-exists-with-different-credential": "That email already signs in another way. Use email and password, or the method you used before.",
+    "auth/operation-not-allowed": "This sign-in method isn’t turned on for the app yet.",
+    "auth/unauthorized-domain": "This website isn’t on the app’s list of allowed sign-in domains yet.",
+    "auth/user-disabled": "This account has been disabled.",
+  };
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") return null;
+  return m[code] || "Sign-in didn’t work. Try again.";
+}
+
+const plain = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v)));
+
+/** The users/{uid} fields a browser writes. Others (telegram, set by the coach Worker) are kept. */
+export const USER_DOC_FIELDS = ["profile", "plan", "home", "updatedAt"];
+
+/** How long a Telegram link code works. firestore.rules allows at most 15 minutes. */
+export const TELEGRAM_LINK_MINUTES = 14;
+
+/** A one-time Telegram link code: 22 base64url characters (16 random bytes). */
+export function telegramLinkCode(bytes = crypto.getRandomValues(new Uint8Array(16))) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** The users/{uid} document body (without updatedAt): only the synced fields, no undefined values. */
+export function userDocData({ profile, plan, home } = {}) {
+  return {
+    profile: profile && typeof profile === "object" ? plain(profile) : {},
+    plan: plan && typeof plan === "object" ? plain(plan) : null,
+    home: home && Array.isArray(home.p) && home.p.length === 2 ? { p: home.p.map(Number), label: String(home.label || "").slice(0, 200) } : null,
+  };
+}
+
+/**
+ * The coach chat as one JSON string for users/{uid}/coach/chat, kept under maxChars by dropping
+ * the oldest turns (messages restart at a user message, like the coach itself does).
+ */
+export function chatDocData({ messages = [], view = [], session = "" } = {}, maxChars = 800000) {
+  let m = messages.slice(), v = view.slice();
+  for (;;) {
+    const data = JSON.stringify({ messages: m, view: v, session });
+    if (data.length <= maxChars || (!m.length && !v.length)) return data.length <= maxChars ? data : JSON.stringify({ messages: [], view: [], session });
+    m = m.slice(Math.ceil(m.length / 4));
+    while (m.length && m[0].role !== "user") m.shift();
+    v = v.slice(Math.ceil(v.length / 4));
+  }
+}
+
+/** Read a chat document's string back; bad or missing data gives empty lists. */
+export function parseChatDoc(data) {
+  try {
+    const j = JSON.parse(data);
+    return { messages: Array.isArray(j.messages) ? j.messages : [], view: Array.isArray(j.view) ? j.view : [], session: typeof j.session === "string" ? j.session : "" };
+  } catch {
+    return { messages: [], view: [], session: "" };
+  }
+}

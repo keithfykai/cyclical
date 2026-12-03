@@ -1,0 +1,114 @@
+// Tool definitions sent to the model. The tools run in the visitor's browser (that is where the
+// route builder, weather and facility data live); this Worker only checks that the model's calls
+// name one of these tools.
+
+const SPORTS = ["ride", "run", "swim", "brick", "strength", "rest"];
+const INTENSITY = ["recovery", "easy", "steady", "tempo", "intervals", "long", "race_pace"];
+const TIME_OF_DAY = ["early_morning", "morning", "evening", "any"];
+
+export const TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "get_app_context",
+      description: "Today's date in Singapore, the activity selected in the app, the start, finish and home the athlete set, their ride speed and run pace, whether a week plan is saved, and the app's route limits.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_athlete_profile",
+      description: "The athlete's saved profile: target race and date, weekly hours, current long ride and long run, swim level, rest and long days, and notes. Returns saved:false when nothing is saved yet.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "save_athlete_profile",
+      description: "Save or update the athlete's profile in their browser. Send only the fields you learned; others are kept.",
+      parameters: {
+        type: "object",
+        properties: {
+          race_type: { type: "string", enum: ["sprint", "olympic", "70.3", "ironman", "none"] },
+          race_date: { type: "string", description: "YYYY-MM-DD, or empty if no race is booked" },
+          weekly_hours: { type: "number", description: "Hours per week available for training" },
+          long_ride_km: { type: "number", description: "Longest recent ride in km" },
+          long_run_km: { type: "number", description: "Longest recent run in km" },
+          swim_level: { type: "string", enum: ["beginner", "intermediate", "strong"] },
+          rest_day: { type: "string", description: "Preferred rest day, e.g. Monday" },
+          long_days: { type: "array", items: { type: "string" }, description: "Days that suit long sessions, e.g. [\"Saturday\", \"Sunday\"]" },
+          notes: { type: "string", description: "Injuries, constraints or goals worth remembering, in one or two sentences" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_weather_outlook",
+      description: "Singapore weather from NEA via data.gov.sg: the 4-day outlook (one line per day), the next 24 hours by period, and live lightning and rain near the athlete's start. There is no forecast beyond 4 days.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "find_facilities",
+      description: "Nearest public swimming pools or ActiveSG gyms to the athlete's start (or home), with straight-line distance.",
+      parameters: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["pool", "gym"] },
+          limit: { type: "integer", minimum: 1, maximum: 5 },
+        },
+        required: ["kind"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "save_week_plan",
+      description: "Show a training plan to the athlete as cards with Build buttons, and save it. Always deliver a plan with this tool, never only as text.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "Short title, e.g. \"Build week 3 of 12\"" },
+          week_start: { type: "string", description: "YYYY-MM-DD of the first session day" },
+          focus: { type: "string", description: "One sentence: what this week is for" },
+          sessions: {
+            type: "array",
+            description: "One entry per day, in date order, 7 days. Use sport rest for rest days.",
+            items: {
+              type: "object",
+              properties: {
+                date: { type: "string", description: "YYYY-MM-DD" },
+                sport: { type: "string", enum: SPORTS },
+                title: { type: "string", description: "e.g. \"Long ride\", \"Track intervals\"" },
+                time_of_day: { type: "string", enum: TIME_OF_DAY },
+                duration_min: { type: "number" },
+                intensity: { type: "string", enum: INTENSITY },
+                distance_km: { type: "number", description: "Ride or run distance" },
+                elevation_m: { type: "number", description: "Climbing target for rides, 0 for flat" },
+                ride_km: { type: "number", description: "Brick: ride leg" },
+                run_km: { type: "number", description: "Brick: run leg off the bike" },
+                swim_m: { type: "number", description: "Swim distance in metres" },
+                details: { type: "string", description: "The session: structure, effort, fuelling or swim set, in 1-3 sentences" },
+              },
+              required: ["date", "sport", "title"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["title", "week_start", "sessions"],
+        additionalProperties: false,
+      },
+    },
+  },
+];
+
+export const TOOL_NAMES = new Set(TOOLS.map((t) => t.function.name));

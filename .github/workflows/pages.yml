@@ -25,21 +25,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run unit tests
-        run: node --test tests/*.test.js
-      - name: Write config.js from repository secrets
+      # Same build as Vercel: runs the tests, copies the site into dist/ and writes config.js.
+      - name: Test and build
         env:
           MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
-        run: |
-          test -n "$MAPBOX_TOKEN" || { echo "The MAPBOX_TOKEN repository secret is missing."; exit 1; }
-          printf 'window.APP_CONFIG = { MAPBOX_TOKEN: "%s", DATAGOV_API_KEY: "" };\n' "$MAPBOX_TOKEN" > config.js
-      - name: Assemble site
-        run: |
-          mkdir _site
-          cp -r index.html styles.css app.js lib.js config.js favicon.svg data .nojekyll _site/
+          # The deployed coach Worker's /chat URL, a repository variable (not a secret). Optional.
+          COACH_URL: ${{ vars.COACH_URL }}
+          # The coach's Telegram bot username (no @), a repository variable. Optional.
+          TELEGRAM_BOT: ${{ vars.TELEGRAM_BOT }}
+        run: node scripts/build.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: dist
       - id: deployment
         uses: actions/deploy-pages@v4

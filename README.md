@@ -22,6 +22,14 @@ Then open http://localhost:8765. It has to be served over http; opening `index.h
 
 Weather comes from data.gov.sg: the 2-hour forecast is matched to the areas the route passes, and the 24-hour forecast to the regions it crosses.
 
+A **Live now** block adds observations, refreshed every 2 minutes. They are checked about every 1 km along the selected route, or at the start, or island-wide when neither is set:
+
+- Lightning strikes within 10 km, from `weather?api=lightning`. Cloud-to-ground strikes are counted separately. Any strike shows a "shelter for 30 minutes" warning.
+- Rain-gauge 5-minute totals at the nearest gauge and the wettest within 3 km, from `rainfall`. The levels are dry, light (under 0.5 mm), moderate (under 2 mm) and heavy.
+- Island-wide flood alerts, from `weather/flood-alerts`.
+
+Lightning and heavy rain near a route are also added to the route's weather banner. data.gov.sg calls are spaced 1.2 s apart to stay under its keyless rate limit. The flood-alert reading format isn't documented, so the app shows the count and any headline text it finds.
+
 ## Files
 
 - `index.html`, `styles.css`, `app.js`: the app (map, form, routing, weather).
@@ -42,6 +50,103 @@ python3 scripts/prepare_data.py CyclingPathNetworkGEOJSON.geojson BicycleParking
 - The script stops with an error if any facility can't be matched to a location.
 
 Live crowd levels aren't shown in the app. ActiveSG's crowd numbers come from an internal endpoint behind bot protection, with no open feed or cross-site access, so each pool and gym links to ActiveSG's crowd page instead.
+
+## Getting home
+
+The Getting home card works from the finish point (the start, for a loop). It is hidden in swim mode.
+
+- **Ride or run home:** set a home address once. It is saved in the browser's localStorage. Mapbox Directions routes from the finish to home with the current activity's profile. The card shows the distance, the time at your speed or pace, and the day's total. The leg is drawn as a blue dashed line, and a link opens Google Maps transit directions for bus and MRT.
+- **Buses:** the card checks the 4 nearest stops within 500 m and shows the 2 closest that have buses due. Each shows live arrivals and how full the bus is, from [arrivelah](https://arrivelah2.busrouter.sg) (community-run, LTA data, no key).
+- **Taxis:** a count of free taxis within 1 km, from data.gov.sg `transport/taxi-availability`.
+- **Bike rule (ride mode):** a note that bikes go on buses and trains only within 120 × 70 × 40 cm.
+
+**Bail-out points:** the selected route also lists bus stops spaced along it, for cutting a session short. Runs get one about every 2 km and rides about every 5 km. Each is within 300 m of the route, with the last km skipped. They show as 🚏 chips on the map, and tapping one shows its live arrivals. The ride hint notes the bike size rule.
+
+The live feeds show the situation now, not at the finish time. They refresh every minute while the card is open. Bus stop locations are in `data/bus-stops.json`, built by:
+
+```bash
+python3 scripts/prepare_bus_stops.py
+```
+
+## AI Coach
+
+The **AI Coach** button at the top right of the map opens a chat that plans the athlete's training week.
+
+- **Intake:** it asks for the target race and date, weekly hours, current long ride and run, swim level, and rest and long days. The answers are saved in the browser (`localStorage` key `coach:v1`), together with the conversation and the latest plan.
+- **Weather:** before planning it reads NEA's 4-day outlook, the next 24 hours and the live lightning and rain check. Long and hard outdoor sessions go on dry mornings.
+- **Delivery:** the plan arrives as 7 day cards. Each card has the session, its effort and details, and a forecast icon where the outlook covers that day.
+- **Build buttons:**
+  - **Build this route** sets the activity, distance and climb, then builds the routes.
+  - A brick gets separate **Build ride leg** and **Build run leg** buttons.
+  - Swims get **Find a pool**, and strength sessions get **Find a gym**.
+- **Quick prompts:** "Plan my training week", "Tomorrow looks wet", "I'm tired today" and "I missed yesterday's session".
+
+How it works:
+
+- **The loop runs in the browser** (`coach.js`). Each model call goes through a small Cloudflare Worker in `coach-worker/`, which holds the model key. The model is the same one lunch-uncle uses.
+- **What the model sees:** place names and settings, never coordinates, and only whether a home is set.
+- **Plan checks:** plans are checked by `normalizePlan` in `lib.js`, which keeps distances within what the route builder can make.
+- **Setup:** `coach-worker/README.md` covers running and deploying the Worker. `COACH_URL` in `config.js` points the site at it.
+
+## Accounts and sync
+
+The **Sign in** button beside **AI Coach** signs you in with **Google** or with **email and password**. It also handles creating an account and resetting a forgotten password.
+
+Signed in, your data is stored in Cloud Firestore and follows you to other devices. That covers the coach profile, the latest plan, the coach chat and your home.
+
+| Where | What |
+|---|---|
+| `users/{uid}` | `profile`, `plan`, `home`, `updatedAt` |
+| `users/{uid}/coach/chat` | `data` (the chat as JSON, at most 900,000 characters), `updatedAt` |
+
+How syncing works:
+
+- **First sign-in:** if your account has nothing stored yet, whatever this browser already has is uploaded.
+- **Later sign-ins:** the account's copy wins and replaces what's in the browser.
+- **Saving:** changes are saved about 1.5 seconds after you make them, and straight away when you leave the tab.
+- **Signing out:** the synced data is removed from this browser, but stays in your account.
+
+Files:
+
+- `account.js`: sign-in and sync. It loads the Firebase SDK (12.19.0) from Google's CDN when the page opens, so the rest of the app keeps working if the CDN can't be reached.
+- `firebase-config.js`: the web app's config. These values identify the project and aren't secret; access is controlled by the rules and the console settings below. Google Analytics is not included.
+- `firestore.rules`: each user can read and write only their own two documents. The rules allow only the fields listed in the table, check their types, and require a server timestamp. Everything else is closed.
+
+### Firebase console setup
+
+These steps happen in the console for project `cyclical-85940`:
+
+1. **Authentication → Sign-in method:** enable **Email/Password** and **Google**.
+2. **Firestore Database:** create the database in production mode. Use location `asia-southeast1` (Singapore), which can't be changed later.
+3. **Authentication → Settings → Authorized domains:** add `keithfykai.github.io` and the Vercel domain. `localhost` is there by default.
+4. **Deploy the rules.** Install the Firebase CLI first, or use any copy of `firebase-tools`:
+
+```bash
+npx firebase-tools login
+```
+
+```bash
+npx firebase-tools deploy --only firestore:rules --project cyclical-85940
+```
+
+### Test against the emulators
+
+To run the security rules tests, use firebase-tools 15 and Java 21:
+
+```bash
+npm run test:rules
+```
+
+To run the app itself against local emulators:
+
+1. Set `FIREBASE_EMULATORS: true` in `config.js`. The project becomes `demo-cyclical`, with Auth on port 9299 and Firestore on port 8285.
+2. Start the emulators:
+
+```bash
+firebase emulators:start --project demo-cyclical --only auth,firestore
+```
+
+Google sign-in in the emulators opens a test account picker instead of Google.
 
 ## Known limits
 

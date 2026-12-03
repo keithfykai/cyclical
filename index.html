@@ -113,9 +113,34 @@
     <div class="card-body">
       <div class="banner" id="wetBanner" hidden></div>
       <ol class="routes" id="routeList"></ol>
+      <div id="bailBox" hidden>
+        <div class="sub-head"><h3>Bail-out points</h3><span id="bailMeta" class="meta"></span></div>
+        <p class="hint" id="bailHint"></p>
+        <ol class="pools bail-list" id="bailList"></ol>
+      </div>
       <div class="sub-head"><h3>Elevation</h3><span id="profileMeta" class="meta"></span></div>
       <canvas id="profile" height="120" aria-label="Elevation profile of the selected route"></canvas>
       <button type="button" class="secondary" id="gpx">Download GPX</button>
+    </div>
+  </section>
+
+  <section class="card" id="homeCard" aria-labelledby="h-home">
+    <div class="card-head"><span class="step icon" aria-hidden="true">🏠</span><h2 id="h-home">Getting home</h2><span class="meta" id="homeUpdated"></span></div>
+    <div class="card-body">
+      <div class="field place">
+        <label for="homeQ">Home <span class="opt">saved in this browser</span></label>
+        <div class="place-row">
+          <span class="pin pin-home" aria-hidden="true">H</span>
+          <input id="homeQ" type="search" autocomplete="off" placeholder="Search your home address">
+        </div>
+        <ul class="suggest" id="homeList" role="listbox" hidden></ul>
+      </div>
+      <p class="hint" id="homeHint">Set your start to see how to get home from your finish.</p>
+      <div id="homeLeg"></div>
+      <div id="homeBus"></div>
+      <div id="homeTaxi"></div>
+      <p class="hint" id="homeBikeNote" hidden>🚲 Bikes can go on buses and trains only if they fit within 120 × 70 × 40 cm (foldables, folded). A full-size road or tri bike won't, so plan to ride home or book a larger taxi. <a href="https://www.lta.gov.sg/content/ltagov/en/getting_around/active_mobility/rules_and_public_education.html" target="_blank" rel="noopener">LTA rules ↗</a></p>
+      <p class="source">Live now, not at your finish time: check again when you're done. Bus arrivals from <a href="https://arrivelah2.busrouter.sg" target="_blank" rel="noopener">arrivelah</a> (community-run, LTA data), taxis from <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>. They refresh every minute.</p>
     </div>
   </section>
 
@@ -123,9 +148,10 @@
     <div class="card-head"><span class="step icon" aria-hidden="true" id="wxHeadIcon">⛅</span><h2 id="h-wx">Weather</h2><span class="meta" id="wxUpdated"></span></div>
     <div class="card-body">
       <div id="wxNow" class="wx-now"></div>
+      <div id="wxLive"></div>
       <div id="wxAlong"></div>
       <div id="wx24"></div>
-      <p class="source">Forecasts from <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a> (NEA). They refresh every 10 minutes.</p>
+      <p class="source">From <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>: forecasts (NEA) refresh every 10 minutes, and live rain gauges, lightning (MSS) and flood alerts (PUB) every 2 minutes.</p>
     </div>
   </section>
 
@@ -136,6 +162,7 @@
       <label class="toggle"><input type="checkbox" id="lyrParking" checked> <span class="swatch sw-park"></span> Bicycle parking</label>
       <label class="toggle"><input type="checkbox" id="lyrPools"> <span class="swatch sw-wx">🏊</span> Public swimming pools</label>
       <label class="toggle"><input type="checkbox" id="lyrGyms"> <span class="swatch sw-wx">🏋️</span> ActiveSG gyms</label>
+      <label class="toggle"><input type="checkbox" id="lyrBail" checked> <span class="swatch sw-wx">🚏</span> Bail-out bus stops</label>
       <label class="toggle"><input type="checkbox" id="lyrWx" checked> <span class="swatch sw-wx">⛅</span> 2-hour forecast by area</label>
       <p class="hint" id="parkingNote"></p>
     </div>
@@ -150,7 +177,9 @@
         <dt>Map data</dt>
         <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via Mapbox.</dd>
         <dt>Weather</dt>
-        <dd>2-hour and 24-hour weather forecasts from the National Environment Agency (NEA), accessed through the <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a> real-time API.</dd>
+        <dd>2-hour and 24-hour weather forecasts and rain gauge readings from the National Environment Agency (NEA), lightning observations from the Meteorological Service Singapore (MSS), and flood alerts, all accessed through the <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a> real-time API.</dd>
+        <dt>Getting home</dt>
+        <dd>Bus stop locations from <a href="https://busrouter.sg" target="_blank" rel="noopener">busrouter.sg</a> and live bus arrivals from <a href="https://arrivelah2.busrouter.sg" target="_blank" rel="noopener">arrivelah</a>, both community-run services built on LTA DataMall. Taxi availability from LTA via <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>. Routes home use Mapbox Directions.</dd>
         <dt>Cycling paths</dt>
         <dd>Cycling Path Network dataset, maintained by the Land Transport Authority (LTA).</dd>
         <dt>Bicycle parking</dt>
@@ -167,6 +196,38 @@
 
 <main class="map-wrap">
   <div id="map" aria-label="Map"></div>
+  <div class="top-actions">
+    <button type="button" class="account-btn" id="accountBtn" aria-haspopup="dialog">Sign in</button>
+    <button type="button" class="coach-btn" id="coachBtn" aria-expanded="false" aria-controls="coachPanel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z"/></svg>
+      AI Coach
+    </button>
+  </div>
+  <dialog class="auth-dialog" id="authDialog" aria-labelledby="authTitle">
+    <button type="button" class="icon-btn auth-close" id="authClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div id="authBody"></div>
+  </dialog>
+  <section class="coach-panel" id="coachPanel" hidden aria-labelledby="h-coach">
+    <div class="coach-head">
+      <div><h2 id="h-coach">AI Coach</h2><p>Plans your training week</p></div>
+      <button type="button" class="icon-btn" id="coachReset" title="New conversation" aria-label="Start a new conversation">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="coachClose" aria-label="Close AI Coach">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="coach-log" id="coachLog" role="log" aria-live="polite"></div>
+    <div class="coach-chips" id="coachChips"></div>
+    <form class="coach-form" id="coachForm">
+      <label for="coachInput" class="sr-only">Message the coach</label>
+      <textarea id="coachInput" rows="2" placeholder="Ask your coach…" maxlength="2000"></textarea>
+      <button type="submit" class="primary" id="coachSend">Send</button>
+    </form>
+    <p class="coach-note">AI suggestions, not medical advice. Messages go to an AI model provider; don’t share private details.</p>
+  </section>
   <button type="button" class="map-fab" id="gymBtn" aria-expanded="false" aria-controls="gymPanel" title="ActiveSG gyms" aria-label="Show ActiveSG gyms">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
   </button>

@@ -2,3 +2,11 @@
 node_modules/
 *.local.js
 config.js
+.wrangler/
+.dev.vars
+.env
+dist/
+.vercel/
+.vercel
+.env*
+*-debug.log

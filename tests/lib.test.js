@@ -5,6 +5,10 @@ import {
   loopShape, arcShape, polyLength, solveScale, rescale, decodeTerrainRGB, lonLatToTile,
   smooth, elevationGain, scoreRoute, regionFor, areasAlong, isWet, toGPX, offsetPoint,
   buildPointGrid, nearestPoint, trimSpurs, lineLength, weatherEmoji, parsePace, formatPace,
+  nearestStops, nextBuses, taxisNear, taxiLevel, walkMinutes,
+  rainLevel, rainNear, strikesNear, floodTexts, bailOuts,
+  normalizeProfile, normalizePlan, sessionActions, coachText,
+  authErrorMessage, userDocData, chatDocData, parseChatDoc,
 } from "../lib.js";
 
 const S = [103.8198, 1.3521];
@@ -171,4 +175,178 @@ test("running pace parsing and formatting", () => {
   assert.ok(Number.isNaN(parsePace("5:75")));
   assert.equal(formatPace(5.5), "5:30");
   assert.equal(formatPace(5.999), "6:00");
+});
+
+test("nearestStops: within range, nearest first, capped", () => {
+  const stops = {
+    A: [...offsetPoint(S, 90, 300), "Far", "Rd A"],
+    B: [...offsetPoint(S, 0, 100), "Near", "Rd B"],
+    C: [...offsetPoint(S, 180, 900), "Too far", "Rd C"],
+    D: [...offsetPoint(S, 270, 200), "Mid", "Rd D"],
+  };
+  const got = nearestStops(stops, S, 500, 2);
+  assert.deepEqual(got.map((s) => s.code), ["B", "D"]);
+  assert.ok(Math.abs(got[0].d - 100) < 2);
+  assert.equal(got[0].road, "Rd B");
+  assert.deepEqual(nearestStops(stops, S, 50), []);
+});
+
+test("nextBuses: sorted by next arrival, minutes rounded, missing arrivals skipped", () => {
+  const svc = (no, a, b, load = "SEA", feature = "WAB") => ({
+    no, next: a === null ? null : { duration_ms: a, load, feature }, subsequent: b === null ? null : { duration_ms: b },
+  });
+  const rows = nextBuses([
+    svc("196", 9 * 60000, 21 * 60000, "SDA"),
+    svc("14", -30000, 7 * 60000, "LSD", ""),
+    svc("2", null, null),
+    svc("10", 9 * 60000, null),
+  ]);
+  assert.deepEqual(rows.map((r) => r.no), ["14", "10", "196"]);
+  assert.deepEqual(rows[0].mins, [0, 7]);       // a bus already at the stop reads 0, not negative
+  assert.equal(rows[0].load, "Packed");
+  assert.equal(rows[0].accessible, false);
+  assert.deepEqual(rows[1].mins, [9]);
+  assert.equal(rows[2].load, "Standing");
+});
+
+test("taxisNear and taxiLevel", () => {
+  const taxis = [offsetPoint(S, 0, 200), offsetPoint(S, 90, 800), offsetPoint(S, 180, 1500)];
+  const t = taxisNear(taxis, S, 1000);
+  assert.equal(t.count, 2);
+  assert.ok(Math.abs(t.nearest - 200) < 2);
+  assert.deepEqual(taxisNear([], S), { count: 0, nearest: null });
+  assert.equal(taxiLevel(0), "None");
+  assert.equal(taxiLevel(3), "Few");
+  assert.equal(taxiLevel(12), "Good");
+  assert.equal(taxiLevel(40), "Plenty");
+});
+
+test("walkMinutes: 80 m per minute, at least 1", () => {
+  assert.equal(walkMinutes(400), 5);
+  assert.equal(walkMinutes(10), 1);
+});
+
+test("rainLevel thresholds (mm per 5 min)", () => {
+  assert.equal(rainLevel(0), "Dry");
+  assert.equal(rainLevel(0.2), "Light");
+  assert.equal(rainLevel(1), "Moderate");
+  assert.equal(rainLevel(3.4), "Heavy");
+});
+
+test("rainNear: nearest station to the first point, wettest within range", () => {
+  const st = (id, p) => ({ id, name: id, location: { longitude: p[0], latitude: p[1] } });
+  const stations = [st("A", offsetPoint(S, 0, 500)), st("B", offsetPoint(S, 90, 2000)), st("C", offsetPoint(S, 180, 9000))];
+  const values = [{ stationId: "A", value: 0 }, { stationId: "B", value: 0.6 }, { stationId: "C", value: 5 }];
+  const r = rainNear(stations, values, [S], 3000);
+  assert.equal(r.nearest.name, "A");
+  assert.equal(r.wettest.name, "B");   // C is wetter but 9 km away
+  assert.equal(r.stations, 2);
+  assert.equal(r.wet, 1);
+  const island = rainNear(stations, values, [], 3000);
+  assert.equal(island.nearest, null);
+  assert.equal(island.wettest.name, "C");
+});
+
+test("strikesNear: string or number coordinates, ground strikes counted, range applied", () => {
+  const at = (p, type) => ({ location: { latitude: String(p[1]), longitude: p[0] }, type });
+  const readings = [at(offsetPoint(S, 0, 3000), "G"), at(offsetPoint(S, 90, 8000), "C"), at(offsetPoint(S, 90, 20000), "G"), { location: {} }];
+  const r = strikesNear(readings, [S], 10000);
+  assert.equal(r.total, 2);
+  assert.equal(r.ground, 1);
+  assert.ok(Math.abs(r.nearest - 3000) < 5);
+  assert.deepEqual(strikesNear([], [S]), { total: 0, ground: 0, nearest: null });
+  assert.equal(strikesNear(readings, []).total, 3);
+});
+
+test("floodTexts falls back to a generic label", () => {
+  assert.deepEqual(floodTexts([{ headline: "Flash flood at Bukit Timah Rd" }, { area: { areaDesc: "Jurong" } }, {}]),
+    ["Flash flood at Bukit Timah Rd", "Jurong", "Flood alert"]);
+});
+
+test("bailOuts: one stop per interval, off-route limit, no repeats, none near the finish", () => {
+  const line = [S, offsetPoint(S, 90, 10000)];
+  const samples = resample(line, 25);
+  const stop = (dAlong, off, code) => { const p = offsetPoint(offsetPoint(S, 90, dAlong), 0, off); return [p[0], p[1], code]; };
+  const stops = [
+    stop(3100, 50, "A"),   // near 3 km
+    stop(2900, 250, "A2"), // also near 3 km but further off the route
+    stop(6000, 600, "B"),  // too far off the route
+    stop(9500, 20, "C"),   // inside the last km
+  ];
+  const got = bailOuts(samples, buildPointGrid(stops), { every: 3000, maxOff: 300, skipEnd: 1000 });
+  assert.deepEqual(got.map((b) => b.code), ["A"]);
+  assert.ok(Math.abs(got[0].d - 3100) < 30, got[0].d);
+  assert.ok(Math.abs(got[0].off - 50) < 5);
+  assert.deepEqual(bailOuts([], buildPointGrid(stops)), []);
+});
+
+test("normalizeProfile merges known fields and cleans values", () => {
+  const p = normalizeProfile({ race_type: "70.3", weekly_hours: 8 }, {
+    race_date: "2027-06-14", weekly_hours: 99, rest_day: "mon", long_days: ["sat", "Sunday", "funday"], swim_level: "pro", hack: 1,
+  });
+  assert.deepEqual(p, { race_type: "70.3", weekly_hours: 40, race_date: "2027-06-14", rest_day: "Monday", long_days: ["Saturday", "Sunday"] });
+  assert.equal(normalizeProfile(p, { race_date: "" }).race_date, undefined);
+  assert.equal(normalizeProfile({}, { race_date: "next June" }).race_date, undefined);
+});
+
+test("normalizePlan sorts, drops bad sessions and clamps to the route builder", () => {
+  const { plan, warnings } = normalizePlan({
+    title: "Base week", week_start: "2026-12-04",
+    sessions: [
+      { date: "2026-12-06", sport: "ride", title: "Long ride", distance_km: 180, elevation_m: 300 },
+      { date: "2026-12-04", sport: "swim", title: "Technique", swim_m: 2000 },
+      { date: "2026-12-05", sport: "yoga", title: "Stretch" },
+      { date: "2026-12-07", sport: "brick", title: "Brick", ride_km: 40, run_km: 5 },
+    ],
+  });
+  assert.deepEqual(plan.sessions.map((s) => s.date), ["2026-12-04", "2026-12-06", "2026-12-07"]);
+  assert.equal(plan.sessions[1].distance_km, 150);
+  assert.equal(plan.sessions[2].ride_km, 40);
+  assert.equal(warnings.length, 2);
+  assert.equal(normalizePlan(null).plan.sessions.length, 0);
+  const rest = normalizePlan({ sessions: [{ date: "2026-12-07", sport: "rest", title: "Rest", duration_min: 0 }, { date: "2026-12-08", sport: "run", title: "Run", distance_km: 5, duration_min: 0 }] }).plan.sessions;
+  assert.equal(rest[0].duration_min, undefined); // no "5 min" on a rest day
+  assert.equal(rest[1].duration_min, undefined);
+});
+
+test("sessionActions maps sports to app actions", () => {
+  assert.deepEqual(sessionActions({ sport: "ride", distance_km: 80.4, elevation_m: 210 }), [{ action: "route", mode: "ride", km: 80, gain: 210, label: "Build this route" }]);
+  assert.equal(sessionActions({ sport: "run", distance_km: 10, elevation_m: 50 })[0].gain, 0);
+  assert.deepEqual(sessionActions({ sport: "brick", ride_km: 40, run_km: 5 }).map((a) => `${a.mode}:${a.km}`), ["ride:40", "run:5"]);
+  assert.equal(sessionActions({ sport: "swim" })[0].action, "pools");
+  assert.equal(sessionActions({ sport: "strength" })[0].action, "gyms");
+  assert.deepEqual(sessionActions({ sport: "rest" }), []);
+});
+
+test("coachText escapes HTML and renders bold and bullets", () => {
+  assert.equal(coachText("Hi <b>x</b>\n**Rest** today\n- one\n- two\nDone"),
+    "<p>Hi &lt;b&gt;x&lt;/b&gt;</p><p><b>Rest</b> today</p><ul><li>one</li><li>two</li></ul><p>Done</p>");
+});
+
+test("authErrorMessage: friendly text, silence for a closed popup", () => {
+  assert.match(authErrorMessage("auth/invalid-credential"), /don’t match/);
+  assert.match(authErrorMessage("auth/weak-password"), /6 characters/);
+  assert.equal(authErrorMessage("auth/popup-closed-by-user"), null);
+  assert.match(authErrorMessage("auth/something-new"), /didn’t work/);
+});
+
+test("userDocData keeps only synced fields and never undefined", () => {
+  const d = userDocData({ profile: { race_type: "70.3", x: undefined }, plan: undefined, home: { p: [103.9, 1.35], label: "Home" }, extra: 1 });
+  assert.deepEqual(d, { profile: { race_type: "70.3" }, plan: null, home: { p: [103.9, 1.35], label: "Home" } });
+  assert.deepEqual(userDocData(), { profile: {}, plan: null, home: null });
+});
+
+test("chatDocData trims old turns to fit and parseChatDoc reads it back", () => {
+  const messages = [], view = [];
+  for (let i = 0; i < 50; i++) {
+    messages.push({ role: "user", content: "q".repeat(200) }, { role: "assistant", content: "a".repeat(200) });
+    view.push({ type: "user", text: "q" }, { type: "coach", text: "a".repeat(200) });
+  }
+  const data = chatDocData({ messages, view, session: "s1" }, 10000);
+  assert.ok(data.length <= 10000);
+  const back = parseChatDoc(data);
+  assert.equal(back.messages[0].role, "user");
+  assert.ok(back.messages.length < messages.length && back.messages.length > 0);
+  assert.equal(back.session, "s1");
+  assert.deepEqual(parseChatDoc("not json"), { messages: [], view: [], session: "" });
 });
