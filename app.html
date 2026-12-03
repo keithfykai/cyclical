@@ -92,6 +92,10 @@
           <span class="num"><input id="pace" type="text" value="6:00" inputmode="decimal" placeholder="6:00" aria-describedby="paceHint"> min/km</span>
           <p class="hint" id="paceHint">Minutes and seconds per kilometre, for example 5:30.</p>
         </div>
+        <div class="field" id="shelterField" hidden>
+          <label class="toggle shelter-opt"><input type="checkbox" id="preferShelter"> Prefer sheltered walkways</label>
+          <p class="hint">Steers runs along covered linkways, corridors, void decks and overhead bridges, for rain or midday sun. Shelter data from <a href="https://www.cowaymap.com" target="_blank" rel="noopener">Coway Map</a>.</p>
+        </div>
       </div>
     </section>
 
@@ -182,6 +186,7 @@
       <label class="toggle"><input type="checkbox" id="lyrParking" checked> <span class="swatch sw-park"></span> Bicycle parking</label>
       <label class="toggle"><input type="checkbox" id="lyrPools"> <span class="swatch sw-wx">🏊</span> Public swimming pools</label>
       <label class="toggle"><input type="checkbox" id="lyrGyms"> <span class="swatch sw-wx">🏋️</span> ActiveSG gyms</label>
+      <label class="toggle"><input type="checkbox" id="lyrShelter"> <span class="swatch sw-shelter"></span> Sheltered walkways</label>
       <label class="toggle"><input type="checkbox" id="lyrBail" checked> <span class="swatch sw-wx">🚏</span> Bail-out bus stops</label>
       <label class="toggle"><input type="checkbox" id="lyrWx" checked> <span class="swatch sw-wx">⛅</span> 2-hour forecast by area</label>
       <p class="hint" id="parkingNote"></p>
@@ -200,6 +205,8 @@
         <dd>2-hour and 24-hour weather forecasts and rain gauge readings from the National Environment Agency (NEA), lightning observations from the Meteorological Service Singapore (MSS), and flood alerts, all accessed through the <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a> real-time API.</dd>
         <dt>Getting home</dt>
         <dd>Bus stop locations from <a href="https://busrouter.sg" target="_blank" rel="noopener">busrouter.sg</a> and live bus arrivals from <a href="https://arrivelah2.busrouter.sg" target="_blank" rel="noopener">arrivelah</a>, both community-run services built on LTA DataMall. Taxi availability from LTA via <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>. Routes home use Mapbox Directions.</dd>
+        <dt>Sheltered walkways</dt>
+        <dd>From the <a href="https://www.cowaymap.com/data" target="_blank" rel="noopener">Coway Map</a> walk network, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">Open Database License 1.0</a>. The app’s <code>data/sheltered-walkways.geojson</code> is derived from it and shared under the same licence. © OpenStreetMap contributors; contains information from LTA DataMall (Covered Linkway, Footpath, Pedestrian Overhead Bridge / Underpass) and HDB Existing Building (data.gov.sg) under the Singapore Open Data Licence 1.0.</dd>
         <dt>Cycling paths</dt>
         <dd>Cycling Path Network dataset, maintained by the Land Transport Authority (LTA).</dd>
         <dt>Bicycle parking</dt>
@@ -278,8 +285,8 @@
     </div>
   </section>
   <div class="legend" id="legend" aria-hidden="true">
-    <span><i class="lg lg-on"></i>On cycling path</span>
-    <span><i class="lg lg-off"></i>Road or other path</span>
+    <span><i class="lg lg-on"></i><span id="legendOn">On cycling path</span></span>
+    <span><i class="lg lg-off"></i><span id="legendOff">Road or other path</span></span>
   </div>
 </main>
 

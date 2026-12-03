@@ -10,7 +10,7 @@ import {
   normalizeProfile, normalizePlan, sessionActions, coachText,
   authErrorMessage, userDocData, chatDocData, parseChatDoc,
   trainingPhase, planProgress, coachContext,
-  mergePlanSessions, setSessionDone, stripImages,
+  mergePlanSessions, setSessionDone, stripImages, METHODOLOGIES,
   trackProgress, samplesAhead, hazardsAhead, detourCandidates, minDistToLine, clearanceFrom, spliceDetour, liveStatusForModel,
 } from "../lib.js";
 
@@ -522,4 +522,23 @@ test("liveStatusForModel: names and distances only, never coordinates", () => {
   assert.equal(st.hazards_ahead[0].ahead_km, 1.5);
   assert.ok(!JSON.stringify(st).includes("103.9"), "no coordinates");
   assert.equal(liveStatusForModel({ active: false }).active, false);
+});
+
+test("normalizeProfile: training methodology and age", () => {
+  const p = normalizeProfile({}, { methodology: "maf", age: 41 });
+  assert.equal(p.methodology, "maf");
+  assert.equal(p.age, 41);
+  assert.equal(normalizeProfile(p, { methodology: "made-up" }).methodology, "maf");
+  assert.equal(normalizeProfile(p, { methodology: "" }).methodology, undefined);
+  assert.equal(normalizeProfile({}, { age: 7 }).age, 14);
+  assert.equal(METHODOLOGIES.length, 5);
+});
+
+test("normalizeProfile: race location and a safe https race link", () => {
+  const p = normalizeProfile({}, { race_location: "Singapore", race_url: "https://t100triathlon.com/singapore/" });
+  assert.equal(p.race_location, "Singapore");
+  assert.equal(p.race_url, "https://t100triathlon.com/singapore/");
+  assert.equal(normalizeProfile({}, { race_url: "javascript:alert(1)" }).race_url, undefined);
+  assert.equal(normalizeProfile({}, { race_url: "http://insecure.example" }).race_url, undefined);
+  assert.equal(normalizeProfile(p, { race_url: "" }).race_url, undefined);
 });

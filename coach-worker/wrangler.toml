@@ -15,10 +15,15 @@ name = "COACH_LIMITER"
 namespace_id = "3000"
 simple = { limit = 20, period = 60 }
 
+# Upcoming races for the profile's race picker (src/races.js), rebuilt by the daily cron.
+[[kv_namespaces]]
+binding = "RACES"
+id = "00062a28550e4471a14189a9979e722a"
+
 # The OPENCODE_API_KEY secret is set with `wrangler secret put OPENCODE_API_KEY` for deploys
 # and in the gitignored .dev.vars file for local development. Never put it in this file.
 
-# Morning Telegram message: 21:30 UTC is 05:30 in Singapore the next day.
+# Morning Telegram message and race list refresh: 21:30 UTC is 05:30 in Singapore the next day.
 [triggers]
 crons = ["30 21 * * *"]
 

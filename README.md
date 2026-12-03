@@ -53,6 +53,31 @@ python3 scripts/prepare_data.py CyclingPathNetworkGEOJSON.geojson BicycleParking
 
 Live crowd levels aren't shown in the app. ActiveSG's crowd numbers come from an internal endpoint behind bot protection, with no open feed or cross-site access, so each pool and gym links to ActiveSG's crowd page instead.
 
+## Training approach and race picker
+
+In the AI Coach's **My profile**:
+
+- **Training approach:** choose from five methodologies, and the coach builds and adjusts every plan around the one you pick:
+  - **Polarised (80/20):** after Stephen Seiler's research.
+  - **Classic periodisation:** as in Joe Friel's *Triathlete's Training Bible*.
+  - **Low heart rate (MAF):** after Phil Maffetone; the cap is 180 minus your age, so add your age to the profile.
+  - **Time-crunched:** after Chris Carmichael.
+  - **Norwegian threshold:** after Olav Aleksander Bu's coaching, scaled for age-groupers.
+- **Find your race:** searches upcoming races from the coach Worker's `/races` list, refreshed daily. It covers Triathlon Singapore's calendar plus a curated list for IRONMAN and 70.3 events (see `coach-worker/README.md`). Picking a race fills in its name, date, distance (when clear), location and website.
+
+## Sheltered runs
+
+In Run mode, **Prefer sheltered walkways** steers loops along covered linkways, corridors, void decks and overhead bridges. It's useful in rain or midday sun.
+
+- **How it works:** the loop's shaping points (6–8 of them) snap onto nearby sheltered walkways. Routes are then ranked by the share under cover, which shows as "% sheltered" with the covered stretches coloured on the map. Mapbox's walking directions don't know about shelter, so between shaping points they take the shortest path. In a test from Our Tampines Hub, an 8 km run went from 10–17% sheltered to 20–31%.
+- **Data:** `data/sheltered-walkways.geojson` (2.5 MB, 893 km) comes from the [Coway Map](https://www.cowaymap.com/data) open walk network. It keeps fully or mostly covered outdoor segments and drops stairs, indoor and underground passages, and anything with opening hours. Rebuild it from Coway Map's `coway-map-odbl.zip`:
+
+```bash
+python3 scripts/prepare_sheltered.py path/to/coway-map-odbl.zip
+```
+
+- **Licence:** the Coway Map network is under the Open Database License (ODbL) 1.0, and `data/sheltered-walkways.geojson` is a derivative database shared under the same licence. It contains © OpenStreetMap contributors and LTA DataMall / data.gov.sg information under the Singapore Open Data Licence 1.0. Credits are in the app's Data and credits section.
+
 ## Getting home
 
 The Getting home card works from the finish point (the start, for a loop). It is hidden in swim mode.

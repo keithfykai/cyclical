@@ -88,7 +88,8 @@ function addLayers() {
   map.addLayer({
     id: "route", type: "line", source: "route",
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": ["case", ["get", "on"], css("--route"), css("--off")], "line-width": 5 },
+    // Sheltered runs colour their covered stretches; rides colour their cycling-path stretches.
+    paint: { "line-color": ["case", ["==", ["get", "sh"], true], css("--shelter"), ["get", "on"], css("--route"), css("--off")], "line-width": 5 },
   });
   map.addSource("homeleg", { type: "geojson", data: homeLegFeatures() });
   map.addLayer({
@@ -96,6 +97,15 @@ function addLayers() {
     layout: { "line-cap": "round", "line-join": "round" },
     paint: { "line-color": css("--park"), "line-width": 4, "line-opacity": 0.85, "line-dasharray": [1, 1.5] },
   });
+  map.addSource("shelter", { type: "geojson", data: (state.shelter && state.shelter.geo) || empty() });
+  map.addLayer({
+    id: "shelter", type: "line", source: "shelter",
+    layout: { "line-cap": "round", "line-join": "round", visibility: vis("#lyrShelter") },
+    paint: {
+      "line-color": css("--shelter"), "line-opacity": 0.75,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1, 14, 2.5, 17, 5],
+    },
+  }, "alts");
   map.addSource("parking", { type: "geojson", data: state.parkingGeo || empty() });
   map.addLayer({
     id: "parking", type: "circle", source: "parking",
@@ -385,6 +395,53 @@ async function loadData() {
     `Bicycle parking shows the ${n} sites in the file you supplied, all around Hillview and Bukit Panjang. ` +
     `For island-wide racks, use the LTA DataMall <a href="https://datamall.lta.gov.sg/content/datamall/en/dynamic-data.html" target="_blank" rel="noopener">Bicycle Parking API</a>, which needs a DataMall account key.`;
 }
+
+// ---------- Sheltered walkways (runs) ----------
+// Covered linkways, corridors, void decks and overhead bridges from the Coway Map walk network
+// (ODbL; built by scripts/prepare_sheltered.py). Loaded only when a run or the map layer needs it.
+const SHELTER_PREF = "preferShelter";
+state.shelter = null;
+let shelterLoading = null;
+function loadShelter() {
+  if (state.shelter) return Promise.resolve(state.shelter);
+  if (!shelterLoading) {
+    shelterLoading = fetch("data/sheltered-walkways.geojson")
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((geo) => {
+        const lines = [];
+        for (const f of geo.features) for (const l of f.geometry.coordinates) lines.push(l);
+        const verts = [];
+        for (const l of lines) { for (let i = 0; i < l.length; i += 2) verts.push(l[i]); verts.push(l.at(-1)); }
+        state.shelter = { geo, segIndex: L.buildSegmentIndex(lines), grid: L.buildPointGrid(verts) };
+        setData("shelter", geo);
+        return state.shelter;
+      })
+      .catch((err) => { shelterLoading = null; throw err; });
+  }
+  return shelterLoading;
+}
+const preferShelter = () => state.mode === "run" && $("#preferShelter").checked;
+function syncShelterLayer() {
+  const on = $("#lyrShelter").checked;
+  if (on) loadShelter().catch((err) => status(`Could not load sheltered walkways: ${err.message}`, true));
+  if (map.getLayer("shelter")) map.setLayoutProperty("shelter", "visibility", on ? "visible" : "none");
+}
+function updateLegend() {
+  const sheltered = preferShelter();
+  $("#legend").hidden = !(state.mode === "ride" || sheltered);
+  $("#legendOn").textContent = sheltered ? "Sheltered walkway" : "On cycling path";
+  $("#legendOff").textContent = sheltered ? "Open" : "Road or other path";
+  document.querySelector("#legend .lg-on").classList.toggle("lg-shelter", sheltered);
+}
+try { $("#preferShelter").checked = localStorage.getItem(SHELTER_PREF) === "1"; } catch {}
+$("#preferShelter").addEventListener("change", () => {
+  const on = $("#preferShelter").checked;
+  try { localStorage.setItem(SHELTER_PREF, on ? "1" : "0"); } catch {}
+  if (on) $("#lyrShelter").checked = true;
+  syncShelterLayer();
+  updateLegend();
+});
+$("#lyrShelter").addEventListener("change", syncShelterLayer);
 
 // ---------- ActiveSG pools and gyms ----------
 // Locations only: ActiveSG's live crowd levels sit behind bot protection with no open feed,
@@ -1117,7 +1174,9 @@ function makeSeeds(start, end, want) {
   const isLoop = !end || L.haversine(start, end) < 250;
   const offset = Math.random() * 60;
   if (isLoop) {
-    const n = want.distance < 15000 ? 3 : want.distance < 60000 ? 4 : 5;
+    // Sheltered runs use more shaping points, each snapped onto a covered walkway, so more of
+    // the route can follow the shelter (Mapbox picks the shortest path between them).
+    const n = want.shelter ? (want.distance < 15000 ? 6 : 8) : want.distance < 15000 ? 3 : want.distance < 60000 ? 4 : 5;
     for (let k = 0; k < 6; k++) {
       const b = (offset + k * 60) % 360, cw = k % 2 === 0;
       seeds.push({ label: "Loop", shape: (s) => L.loopShape(start, s, b, n, cw), end: start, hill: want.gain > 0 && k % 2 === 1 });
@@ -1129,7 +1188,7 @@ function makeSeeds(start, end, want) {
     }
     if (want.distance > direct * 1.2) {
       for (const side of [1, -1]) {
-        for (const n of [2, 3]) {
+        for (const n of want.shelter ? [4, 5] : [2, 3]) {
           seeds.push({ label: "Detour", shape: (s) => L.arcShape(start, end, s, n, side), end, hill: want.gain > 0 && n === 3 });
         }
       }
@@ -1161,7 +1220,9 @@ async function runSeed(seed, start, want, onRequest) {
   let scale = L.solveScale(lengthAt, want.distance, 1.3);
   let best = null;
   for (let attempt = 0; attempt < 3; attempt++) {
-    let wps = seed.shape(scale).map((p) => snap(p, Math.max(300, scale * 0.15)));
+    const reach = Math.max(300, scale * 0.15);
+    let wps = seed.shape(scale).map((p) =>
+      (want.shelter && L.nearestPoint(state.shelter.grid, p, Math.max(400, scale * 0.25))) || snap(p, reach));
     let climb = null;
     if (seed.hill) ({ wps, climb } = addClimb(wps, want));
     onRequest();
@@ -1193,14 +1254,16 @@ async function pool(tasks, size) {
 
 async function analyse(r, mode = state.mode) {
   const samples = L.resample(r.coords, 25);
-  const cov = L.coverage(state.segIndex, samples, 15);
+  // For sheltered runs, "coverage" is the share under cover; otherwise the share on cycling paths.
+  const sheltered = preferShelter() && !!state.shelter;
+  const cov = sheltered ? L.coverage(state.shelter.segIndex, samples, 12) : L.coverage(state.segIndex, samples, 15);
   const elevRaw = await elevations(samples);
   // Calibrated on known routes: ~375 m smoothing and a 5 m threshold keep flat East Coast Park
   // near zero while a Mount Faber climb still reads close to its true ~85 m.
   const elev = L.smooth(elevRaw, 15);
   const { gain, loss } = L.elevationGain(elev, 5);
   return {
-    ...r, mode, samples, elev, flags: cov.flags, coverage: cov.fraction,
+    ...r, mode, sheltered, samples, elev, flags: cov.flags, coverage: cov.fraction,
     gain, loss, retrace: L.retraceFraction(samples), distance: samples.at(-1).d,
   };
 }
@@ -1219,6 +1282,13 @@ $("#form").addEventListener("submit", async (e) => {
     gain: Math.max(0, +$("#gain").value || 0),
     pathWeight: M.pathWeight, // preference for official cycling paths when ranking (rides only)
   };
+  if (preferShelter()) {
+    // Runs that prefer shelter rank by the share under cover instead.
+    status("Loading sheltered walkways…");
+    try { await loadShelter(); } catch (err) { return status(`Could not load sheltered walkways: ${err.message}`, true); }
+    want.shelter = true;
+    want.pathWeight = 0.9;
+  }
   const btn = $("#build");
   btn.disabled = true;
   try {
@@ -1271,7 +1341,13 @@ function altFeatures() {
 function selectedFeatures() {
   const r = state.routes[state.selected];
   if (!r) return empty();
-  // Runs are drawn in one colour: the cycling-path split only matters for rides.
+  if (r.sheltered) {
+    // Sheltered runs: covered stretches in the shelter colour, open stretches in the "off" colour.
+    const features = L.flagRuns(r.samples, r.flags);
+    features.forEach((f) => { f.properties.sh = f.properties.on; });
+    return { type: "FeatureCollection", features };
+  }
+  // Other runs are drawn in one colour: the cycling-path split only matters for rides.
   const flags = r.mode === "run" ? r.flags.map(() => true) : r.flags;
   return { type: "FeatureCollection", features: L.flagRuns(r.samples, flags) };
 }
@@ -1310,13 +1386,16 @@ function renderRouteList() {
     const isRun = r.mode === "run";
     const pct = Math.round(r.coverage * 100);
     const time = isRun ? L.formatDuration((km * pace) / 60) : L.formatDuration(km / speed);
-    const extra = isRun ? `<span>at ${L.formatPace(pace)} /km</span>` : `<span>${pct}% on cycling paths</span>`;
+    const extra = isRun
+      ? `<span>at ${L.formatPace(pace)} /km</span>${r.sheltered ? `<span>${pct}% sheltered</span>` : ""}`
+      : `<span>${pct}% on cycling paths</span>`;
+    const showBar = !isRun || r.sheltered;
     btn.innerHTML =
       `<span class="rank">${String.fromCharCode(65 + i)}</span>` +
       `<span class="main">${km.toFixed(1)} km · ↑${Math.round(r.gain)} m</span>` +
       `<span class="sub stats"><span>${time}</span>${extra}` +
       `${r.climb ? `<span>via ${escapeHtml(r.climb)}</span>` : ""}${r.retrace > 0.15 ? `<span>${Math.round(r.retrace * 100)}% covered twice</span>` : ""}</span>` +
-      (isRun ? "" : `<span class="cov-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>`);
+      (showBar ? `<span class="cov-bar${r.sheltered ? " shelter" : ""}" aria-hidden="true"><i style="width:${pct}%"></i></span>` : "");
     btn.addEventListener("click", () => selectRoute(i));
     li.appendChild(btn);
     $("#routeList").appendChild(li);
@@ -1337,7 +1416,9 @@ function setMode(mode) {
   const swim = mode === "swim";
   $("#speedField").hidden = mode !== "ride";
   $("#paceField").hidden = mode !== "run";
-  $("#legend").hidden = mode !== "ride";
+  $("#shelterField").hidden = mode !== "run";
+  updateLegend();
+  if (mode === "run" && $("#preferShelter").checked) { $("#lyrShelter").checked = true; syncShelterLayer(); }
   // Swim mode is a pool finder: no finish, targets or route building.
   $("#endField").hidden = swim;
   $("#targetCard").hidden = swim;
@@ -1499,6 +1580,7 @@ const coachApi = {
       start: state.start ? $("#startQ").value || "set on the map" : null,
       finish: state.end ? $("#endQ").value || "set on the map" : state.start ? "same as start (loop)" : null,
       home_set: !!state.home,
+      run_prefers_shelter: $("#preferShelter").checked,
       ride_speed_kmh: Math.max(5, +$("#speed").value || 22),
       run_pace_min_per_km: L.formatPace(L.parsePace($("#pace").value) || 6),
       route_limits: { ride_km: [MODES.ride.floor, MODES.ride.rangeMax], run_km: [MODES.run.floor, MODES.run.rangeMax], ride_climb_m: [0, 1000] },

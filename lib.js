@@ -816,6 +816,8 @@ const dayName = (s) => {
 export const RACE_TYPES = ["sprint", "olympic", "70.3", "ironman", "none"];
 export const SWIM_LEVELS = ["beginner", "intermediate", "strong"];
 export const EXPERIENCE = ["first_triathlon", "some_races", "experienced"];
+/** Training approaches the athlete can pick; the coach follows the chosen one's rules. */
+export const METHODOLOGIES = ["polarised", "classic", "maf", "time_crunched", "norwegian"];
 export const WEEKDAYS = DAYS;
 
 /** "m:ss" for a pace between lo and hi minutes, or undefined. */
@@ -842,8 +844,12 @@ export function normalizeProfile(saved, update) {
   set("race_name", cut(u.race_name, 80) || undefined);
   oneOf("race_type", RACE_TYPES);
   set("race_date", isoDate(u.race_date));
+  set("race_location", cut(u.race_location, 80) || undefined);
+  set("race_url", typeof u.race_url === "string" && /^https:\/\/[^\s"<>]+$/.test(u.race_url.trim()) ? u.race_url.trim().slice(0, 300) : undefined);
   set("goal", cut(u.goal, 120) || undefined);
   oneOf("experience", EXPERIENCE);
+  oneOf("methodology", METHODOLOGIES);
+  set("age", clampNum(u.age, 14, 90));
   set("weekly_hours", clampNum(u.weekly_hours, 1, 40));
   set("long_ride_km", clampNum(u.long_ride_km, 0, 400));
   set("long_run_km", clampNum(u.long_run_km, 0, 60));

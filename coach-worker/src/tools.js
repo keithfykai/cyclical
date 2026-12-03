@@ -36,6 +36,8 @@ export const TOOLS = [
           race_type: { type: "string", enum: ["sprint", "olympic", "70.3", "ironman", "none"] },
           goal: { type: "string", description: "Race goal, e.g. \"Finish strong\" or \"Sub 6 hours\"" },
           experience: { type: "string", enum: ["first_triathlon", "some_races", "experienced"] },
+          methodology: { type: "string", enum: ["polarised", "classic", "maf", "time_crunched", "norwegian"], description: "Training methodology the athlete chose" },
+          age: { type: "number", description: "Age in years (needed for the MAF heart-rate cap)" },
           ftp_w: { type: "number", description: "Cycling FTP in watts" },
           run_threshold_pace: { type: "string", description: "Run threshold pace per km, m:ss" },
           swim_css_per_100m: { type: "string", description: "Swim critical swim speed per 100 m, m:ss" },
