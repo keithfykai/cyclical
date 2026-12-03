@@ -2,7 +2,7 @@
 
 A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. Swim mode lists the nearest public swimming pools, and a separate section lists ActiveSG gyms. The name is a nod to IRONMAN triathlon training; the app is not affiliated with IRONMAN.
 
-Live site: https://keithfykai.github.io/cyclical/
+Live site: https://keithfykai.github.io/cyclical/ (landing page). The app itself is at https://keithfykai.github.io/cyclical/app.html.
 
 ## Run it locally
 
@@ -11,7 +11,7 @@ cp config.example.js config.js   # then paste your Mapbox public token into conf
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Then open http://localhost:8765. It has to be served over http; opening `index.html` as a file will not load the data.
+Then open http://localhost:8765 for the landing page, or http://localhost:8765/app.html for the app. It has to be served over http; opening `app.html` as a file will not load the data.
 
 ## How routes are built
 
@@ -32,7 +32,8 @@ Lightning and heavy rain near a route are also added to the route's weather bann
 
 ## Files
 
-- `index.html`, `styles.css`, `app.js`: the app (map, form, routing, weather).
+- `index.html`: the landing page (self-contained; it shares the app's palette and fonts but not `styles.css`).
+- `app.html`, `styles.css`, `app.js`: the app (map, form, routing, weather).
 - `lib.js`: pure geometry and scoring functions, covered by `npm test` (`node --test tests/*.test.js`).
 - `config.js`: your local settings (gitignored). Start from `config.example.js`. On GitHub Pages, `.github/workflows/pages.yml` writes it at deploy time from the `MAPBOX_TOKEN` repository secret. The token still reaches visitors' browsers (every web map's does), so restrict it to your site's URLs in your Mapbox account. The data.gov.sg weather API works without a key, so no private key is used.
 - `scripts/prepare_data.py`: rebuilds `data/` from the source files:

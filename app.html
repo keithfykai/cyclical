@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>iloveyou3000man</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<aside class="panel" aria-label="Route builder">
+  <header class="brand">
+    <a class="brand-home" href="index.html" title="iloveyou3000man home">
+    <!-- Original finisher's medal stamped 3000 (not the IRONMAN trademark). -->
+    <svg class="logo" viewBox="0 0 40 44" aria-hidden="true">
+      <path class="ribbon" d="M9 2h8l5 13h-8zM31 2h-8l-5 13h8z"/>
+      <circle class="disc" cx="20" cy="27" r="15"/>
+      <circle class="ring" cx="20" cy="27" r="12"/>
+      <text x="20" y="30.8" text-anchor="middle">3000</text>
+    </svg>
+    <div>
+      <h1>iloveyou3000man</h1>
+      <p>Ride and run training routes across Singapore</p>
+    </div>
+    </a>
+  </header>
+
+  <form id="form" class="stack" novalidate>
+    <div class="mode" role="group" aria-label="Activity">
+      <button type="button" class="mode-btn" data-mode="ride" aria-pressed="true"><span aria-hidden="true">🚴</span> Ride</button>
+      <button type="button" class="mode-btn" data-mode="run" aria-pressed="false"><span aria-hidden="true">🏃</span> Run</button>
+      <button type="button" class="mode-btn" data-mode="swim" aria-pressed="false"><span aria-hidden="true">🏊</span> Swim</button>
+    </div>
+
+    <section class="card" aria-labelledby="h-where">
+      <div class="card-head"><span class="step">1</span><h2 id="h-where">Where you <span data-verb>ride</span></h2></div>
+      <div class="card-body">
+        <div class="field place">
+          <label for="startQ" id="startLabel">Start</label>
+          <div class="place-row">
+            <span class="pin pin-start" aria-hidden="true">S</span>
+            <input id="startQ" type="search" autocomplete="off" placeholder="Search a place or click the map">
+            <button type="button" class="icon-btn" id="locate" title="Use my location" aria-label="Use my location">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+            </button>
+          </div>
+          <ul class="suggest" id="startList" role="listbox" hidden></ul>
+        </div>
+        <div class="field place" id="endField">
+          <label for="endQ">Finish <span class="opt">optional</span></label>
+          <div class="place-row">
+            <span class="pin pin-end" aria-hidden="true">F</span>
+            <input id="endQ" type="search" autocomplete="off" placeholder="Leave empty to finish at the start">
+            <button type="button" class="icon-btn" id="pickEnd" title="Pick finish on the map" aria-label="Pick finish on the map">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 1 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></svg>
+            </button>
+          </div>
+          <ul class="suggest" id="endList" role="listbox" hidden></ul>
+        </div>
+        <p class="hint" id="pickHint">Click the map to set your start.</p>
+      </div>
+    </section>
+
+    <section class="card" id="targetCard" aria-labelledby="h-target">
+      <div class="card-head"><span class="step">2</span><h2 id="h-target">Training target</h2></div>
+      <div class="card-body">
+        <div class="field">
+          <label for="dist">Distance</label>
+          <div class="range-row">
+            <input id="distR" type="range" min="5" max="150" step="1" value="30" aria-label="Distance slider">
+            <span class="num"><input id="dist" type="number" min="3" max="200" step="1" value="30" inputmode="numeric"> km</span>
+          </div>
+          <p class="hint dist-note" id="distNote" hidden></p>
+        </div>
+        <div class="field">
+          <label for="gain">Elevation gain</label>
+          <div class="range-row">
+            <input id="gainR" type="range" min="0" max="1000" step="10" value="0" aria-label="Elevation gain slider">
+            <span class="num"><input id="gain" type="number" min="0" max="2000" step="10" value="0" inputmode="numeric"> m</span>
+          </div>
+          <p class="hint">0 means any. Singapore is mostly flat, so for more climbing the builder routes through climbs like Mount Faber, South Buona Vista Road and Rifle Range Road.</p>
+        </div>
+        <div class="field" id="speedField">
+          <label for="speed">Your average speed</label>
+          <span class="num"><input id="speed" type="number" min="8" max="45" step="1" value="22" inputmode="numeric"> km/h</span>
+        </div>
+        <div class="field" id="paceField" hidden>
+          <label for="pace">Your average pace</label>
+          <span class="num"><input id="pace" type="text" value="6:00" inputmode="decimal" placeholder="6:00" aria-describedby="paceHint"> min/km</span>
+          <p class="hint" id="paceHint">Minutes and seconds per kilometre, for example 5:30.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="build" id="buildBox">
+      <button type="submit" class="primary" id="build">Build routes</button>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </div>
+  </form>
+
+  <section class="card" id="poolsCard" hidden aria-labelledby="h-pools">
+    <div class="card-head"><span class="step">2</span><h2 id="h-pools">Public swimming pools</h2><span class="meta" id="poolCount"></span></div>
+    <div class="card-body">
+      <p class="hint" id="poolHint">Set your location to sort pools by distance.</p>
+      <ol class="pools" id="poolList"></ol>
+      <p class="hint">Public ActiveSG pools. For live crowd levels, use ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>.</p>
+    </div>
+  </section>
+
+  <section class="card" id="results" hidden aria-labelledby="h-routes">
+    <div class="card-head"><span class="step">3</span><h2 id="h-routes">Your routes</h2></div>
+    <div class="card-body">
+      <div class="banner" id="wetBanner" hidden></div>
+      <ol class="routes" id="routeList"></ol>
+      <div id="bailBox" hidden>
+        <div class="sub-head"><h3>Bail-out points</h3><span id="bailMeta" class="meta"></span></div>
+        <p class="hint" id="bailHint"></p>
+        <ol class="pools bail-list" id="bailList"></ol>
+      </div>
+      <div class="sub-head"><h3>Elevation</h3><span id="profileMeta" class="meta"></span></div>
+      <canvas id="profile" height="120" aria-label="Elevation profile of the selected route"></canvas>
+      <button type="button" class="secondary" id="gpx">Download GPX</button>
+    </div>
+  </section>
+
+  <section class="card" id="homeCard" aria-labelledby="h-home">
+    <div class="card-head"><span class="step icon" aria-hidden="true">🏠</span><h2 id="h-home">Getting home</h2><span class="meta" id="homeUpdated"></span></div>
+    <div class="card-body">
+      <div class="field place">
+        <label for="homeQ">Home <span class="opt">saved in this browser</span></label>
+        <div class="place-row">
+          <span class="pin pin-home" aria-hidden="true">H</span>
+          <input id="homeQ" type="search" autocomplete="off" placeholder="Search your home address">
+        </div>
+        <ul class="suggest" id="homeList" role="listbox" hidden></ul>
+      </div>
+      <p class="hint" id="homeHint">Set your start to see how to get home from your finish.</p>
+      <div id="homeLeg"></div>
+      <div id="homeBus"></div>
+      <div id="homeTaxi"></div>
+      <p class="hint" id="homeBikeNote" hidden>🚲 Bikes can go on buses and trains only if they fit within 120 × 70 × 40 cm (foldables, folded). A full-size road or tri bike won't, so plan to ride home or book a larger taxi. <a href="https://www.lta.gov.sg/content/ltagov/en/getting_around/active_mobility/rules_and_public_education.html" target="_blank" rel="noopener">LTA rules ↗</a></p>
+      <p class="source">Live now, not at your finish time: check again when you're done. Bus arrivals from <a href="https://arrivelah2.busrouter.sg" target="_blank" rel="noopener">arrivelah</a> (community-run, LTA data), taxis from <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>. They refresh every minute.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-wx">
+    <div class="card-head"><span class="step icon" aria-hidden="true" id="wxHeadIcon">⛅</span><h2 id="h-wx">Weather</h2><span class="meta" id="wxUpdated"></span></div>
+    <div class="card-body">
+      <div id="wxNow" class="wx-now"></div>
+      <div id="wxLive"></div>
+      <div id="wxAlong"></div>
+      <div id="wx24"></div>
+      <p class="source">From <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>: forecasts (NEA) refresh every 10 minutes, and live rain gauges, lightning (MSS) and flood alerts (PUB) every 2 minutes.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-layers">
+    <div class="card-head"><span class="step icon" aria-hidden="true">🗺️</span><h2 id="h-layers">Map layers</h2></div>
+    <div class="card-body">
+      <label class="toggle"><input type="checkbox" id="lyrPaths" checked> <span class="swatch sw-path"></span> Cycling path network</label>
+      <label class="toggle"><input type="checkbox" id="lyrParking" checked> <span class="swatch sw-park"></span> Bicycle parking</label>
+      <label class="toggle"><input type="checkbox" id="lyrPools"> <span class="swatch sw-wx">🏊</span> Public swimming pools</label>
+      <label class="toggle"><input type="checkbox" id="lyrGyms"> <span class="swatch sw-wx">🏋️</span> ActiveSG gyms</label>
+      <label class="toggle"><input type="checkbox" id="lyrBail" checked> <span class="swatch sw-wx">🚏</span> Bail-out bus stops</label>
+      <label class="toggle"><input type="checkbox" id="lyrWx" checked> <span class="swatch sw-wx">⛅</span> 2-hour forecast by area</label>
+      <p class="hint" id="parkingNote"></p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="h-credits">
+    <div class="card-head"><span class="step icon" aria-hidden="true">📚</span><h2 id="h-credits">Data and credits</h2></div>
+    <div class="card-body">
+      <dl class="credits">
+        <dt>Map, routing and search</dt>
+        <dd><a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener">Mapbox</a>: map tiles (Mapbox GL JS), Directions API (cycling and walking profiles) for ride and run routes, Search Box API for place search, Geocoding API for naming map clicks, and Terrain-RGB tiles for elevation.</dd>
+        <dt>Map data</dt>
+        <dd>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via Mapbox.</dd>
+        <dt>Weather</dt>
+        <dd>2-hour and 24-hour weather forecasts and rain gauge readings from the National Environment Agency (NEA), lightning observations from the Meteorological Service Singapore (MSS), and flood alerts, all accessed through the <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a> real-time API.</dd>
+        <dt>Getting home</dt>
+        <dd>Bus stop locations from <a href="https://busrouter.sg" target="_blank" rel="noopener">busrouter.sg</a> and live bus arrivals from <a href="https://arrivelah2.busrouter.sg" target="_blank" rel="noopener">arrivelah</a>, both community-run services built on LTA DataMall. Taxi availability from LTA via <a href="https://data.gov.sg" target="_blank" rel="noopener">data.gov.sg</a>. Routes home use Mapbox Directions.</dd>
+        <dt>Cycling paths</dt>
+        <dd>Cycling Path Network dataset, maintained by the Land Transport Authority (LTA).</dd>
+        <dt>Bicycle parking</dt>
+        <dd>Bicycle Parking records from <a href="https://datamall.lta.gov.sg" target="_blank" rel="noopener">LTA DataMall</a> (BicycleParkingv2).</dd>
+        <dt>Swimming pools and gyms</dt>
+        <dd>Facility list from ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>. Locations and addresses from the SportSG Sport Facilities dataset (Sport Singapore) on <a href="https://data.gov.sg/collections/1631/view" target="_blank" rel="noopener">data.gov.sg</a>, plus Mapbox search for Punggol.</dd>
+        <dt>Fonts</dt>
+        <dd>IBM Plex Sans and IBM Plex Mono, served by Google Fonts.</dd>
+      </dl>
+      <p class="hint">Contains information from data.gov.sg and LTA DataMall, used under the terms of the Singapore Open Data Licence. Routes are suggestions: check road conditions and rules before you ride.</p>
+    </div>
+  </section>
+</aside>
+
+<main class="map-wrap">
+  <div id="map" aria-label="Map"></div>
+  <div class="top-actions">
+    <button type="button" class="account-btn" id="accountBtn" aria-haspopup="dialog">Sign in</button>
+    <button type="button" class="coach-btn" id="coachBtn" aria-expanded="false" aria-controls="coachPanel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z"/></svg>
+      AI Coach
+    </button>
+  </div>
+  <dialog class="auth-dialog" id="authDialog" aria-labelledby="authTitle">
+    <button type="button" class="icon-btn auth-close" id="authClose" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div id="authBody"></div>
+  </dialog>
+  <section class="coach-panel" id="coachPanel" hidden aria-labelledby="h-coach">
+    <div class="coach-head">
+      <div><h2 id="h-coach">AI Coach</h2><p>Plans your training week</p></div>
+      <button type="button" class="icon-btn" id="coachReset" title="New conversation" aria-label="Start a new conversation">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg>
+      </button>
+      <button type="button" class="icon-btn" id="coachClose" aria-label="Close AI Coach">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="coach-tabs" role="tablist" aria-label="AI Coach">
+      <button type="button" role="tab" id="coachTabChat" aria-selected="true" aria-controls="coachChatView">Chat</button>
+      <button type="button" role="tab" id="coachTabProfile" aria-selected="false" aria-controls="coachProfileView">My profile</button>
+    </div>
+    <div class="coach-view" id="coachChatView" role="tabpanel" aria-labelledby="coachTabChat">
+      <div class="coach-log" id="coachLog" role="log" aria-live="polite"></div>
+      <div class="coach-chips" id="coachChips"></div>
+      <div class="coach-photos" id="coachPhotos" hidden aria-label="Photos to send"></div>
+      <form class="coach-form" id="coachForm">
+        <button type="button" class="icon-btn coach-attach" id="coachAttach" aria-label="Add photos of an activity" title="Add photos (up to 3)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6l1.5-2.5h4L15.5 6"/></svg>
+        </button>
+        <input type="file" id="coachFile" accept="image/*" multiple hidden>
+        <label for="coachInput" class="sr-only">Message the coach</label>
+        <textarea id="coachInput" rows="2" placeholder="Ask your coach…" maxlength="2000"></textarea>
+        <button type="submit" class="primary" id="coachSend">Send</button>
+      </form>
+      <p class="coach-note">AI suggestions, not medical advice. Messages and photos go to an AI model provider; photos are resized and their location data removed first. Don’t share private details.</p>
+    </div>
+    <div class="coach-view coach-profile" id="coachProfileView" role="tabpanel" aria-labelledby="coachTabProfile" hidden></div>
+  </section>
+  <button type="button" class="map-fab" id="gymBtn" aria-expanded="false" aria-controls="gymPanel" title="ActiveSG gyms" aria-label="Show ActiveSG gyms">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
+  </button>
+  <section class="card gym-panel" id="gymPanel" hidden aria-labelledby="h-gyms">
+    <div class="card-head">
+      <span class="step icon" aria-hidden="true">🏋️</span><h2 id="h-gyms">ActiveSG gyms</h2><span class="meta" id="gymCount"></span>
+      <button type="button" class="icon-btn close-btn" id="gymClose" aria-label="Close gyms">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="card-body">
+      <p class="hint" id="gymHint">Set your start point to sort gyms by distance.</p>
+      <ol class="pools" id="gymList"></ol>
+      <button type="button" class="secondary" id="gymMore" hidden>Show all gyms</button>
+      <p class="hint">Live crowd levels are on ActiveSG's <a href="https://activesg.gov.sg/gym-pool-crowd" target="_blank" rel="noopener">gym and pool crowd page</a>. ActiveSG doesn't publish them as open data, so this app links there instead of showing the numbers.</p>
+    </div>
+  </section>
+  <div class="legend" id="legend" aria-hidden="true">
+    <span><i class="lg lg-on"></i>On cycling path</span>
+    <span><i class="lg lg-off"></i>Road or other path</span>
+  </div>
+</main>
+
+<script src="https://api.mapbox.com/mapbox-gl-js/v3.9.4/mapbox-gl.js"></script>
+<script src="config.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
