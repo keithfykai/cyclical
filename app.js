@@ -1,6 +1,7 @@
 import * as L from "./lib.js";
 import { initCoach } from "./coach.js";
 import { initAccount } from "./account.js";
+import { initLive } from "./live.js";
 
 const CFG = window.APP_CONFIG || {};
 const TOKEN = CFG.MAPBOX_TOKEN;
@@ -34,6 +35,7 @@ const state = {
   wx2: null, wx24: null,
   markers: { start: null, end: null },
 };
+let live = null; // the live session (live.js), set up once the map exists
 
 // ---------- Map ----------
 if (!window.mapboxgl || !TOKEN) {
@@ -158,6 +160,13 @@ map.on("click", (e) => {
   const hits = map.queryRenderedFeatures(e.point, { layers: ["parking", "alts"].filter((l) => map.getLayer(l)) });
   if (hits.length) return;
   const p = [e.lngLat.lng, e.lngLat.lat];
+  if (state.pick === "obstacle") {
+    const cb = state.pickCb;
+    state.pickCb = null;
+    setPick(null);
+    if (cb) cb(p);
+    return;
+  }
   if (state.pick === "end") { setPlace("end", p); setPick(null); }
   else if (state.pick === "start" || !state.start) { setPlace("start", p); setPick(null); }
 });
@@ -908,6 +917,24 @@ async function loadLive() {
   state.live.errors = errors;
   renderLive();
   renderBanner();
+  if (live && live.isActive()) {
+    state.incidents = await loadIncidents();
+    live.evaluate();
+  }
+}
+
+/**
+ * LTA traffic incidents from the coach Worker's /incidents (only during a live session). Empty
+ * when the coach isn't connected, the Worker is older or has no DataMall key, or the call fails.
+ */
+async function loadIncidents() {
+  if (!/\/chat$/.test(CFG.COACH_URL || "")) return [];
+  try {
+    const r = await fetch(CFG.COACH_URL.replace(/\/chat$/, "/incidents"));
+    if (!r.ok) return [];
+    const j = await r.json();
+    return Array.isArray(j.incidents) ? j.incidents.filter((x) => x && typeof x.id === "string" && Array.isArray(x.p)) : [];
+  } catch { return []; }
 }
 
 /** Points to check: about every 1 km along the selected route, else the start, else none (island-wide). */
@@ -1225,7 +1252,7 @@ async function pool(tasks, size) {
   return results;
 }
 
-async function analyse(r) {
+async function analyse(r, mode = state.mode) {
   const samples = L.resample(r.coords, 25);
   // For sheltered runs, "coverage" is the share under cover; otherwise the share on cycling paths.
   const sheltered = preferShelter() && !!state.shelter;
@@ -1236,7 +1263,7 @@ async function analyse(r) {
   const elev = L.smooth(elevRaw, 15);
   const { gain, loss } = L.elevationGain(elev, 5);
   return {
-    ...r, mode: state.mode, sheltered, samples, elev, flags: cov.flags, coverage: cov.fraction,
+    ...r, mode, sheltered, samples, elev, flags: cov.flags, coverage: cov.fraction,
     gain, loss, retrace: L.retraceFraction(samples), distance: samples.at(-1).d,
   };
 }
@@ -1272,7 +1299,7 @@ $("#form").addEventListener("submit", async (e) => {
     const raw = (await pool(seeds.map((s) => () => runSeed(s, state.start, want, tick)), 3)).filter(Boolean);
     if (!raw.length) throw new Error(`Mapbox returned no ${M.noun} routes for these points.`);
     status("Checking elevation…");
-    const analysed = await Promise.all(raw.map(analyse));
+    const analysed = await Promise.all(raw.map((r) => analyse(r)));
     analysed.forEach((r) => (r.score = L.scoreRoute(r, want)));
     analysed.sort((a, b) => a.score - b.score);
     const picked = [];
@@ -1336,6 +1363,7 @@ function selectRoute(i, fit = false) {
   renderBailOuts();
   drawProfile(r);
   $("#results").hidden = false;
+  if (live) live.routeChanged();
   if (fit && r) {
     const b = new mapboxgl.LngLatBounds();
     state.routes.forEach((x) => x.coords.forEach((c) => b.extend(c)));
@@ -1627,6 +1655,42 @@ restoreHome();
 loadBusStops();
 coachApi.onSave = () => { if (!applyingRemote) onUserDataChange("coach"); };
 const coach = initCoach(coachApi);
+
+// Live session: what live.js can see and do in the app.
+live = initLive({
+  map, mapboxgl, escapeHtml,
+  demo: new URLSearchParams(location.search).has("demo"),
+  getRoute: () => (state.mode === "swim" ? null : state.routes[state.selected] || null),
+  replaceRoute(next) { state.routes[state.selected] = next; selectRoute(state.selected); },
+  finishPoint: () => state.end || state.start,
+  finishName: () => (state.end ? $("#endQ").value || "your finish" : $("#startQ").value || "your start"),
+  profileFor: (mode) => MODES[mode].profile,
+  directions,
+  analyse,
+  snapToPaths: (p, maxDist) => L.nearestPoint(state.vertexGrid, p, maxDist) || p,
+  areaName: (p) => nearestArea(p),
+  liveData: () => ({
+    lightning: state.live.lightning,
+    rain: state.live.rain,
+    floodTexts: state.live.flood ? L.floodTexts(state.live.flood.item && state.live.flood.item.readings) : [],
+  }),
+  nearestStop(p, maxDist) {
+    const q = state.stopGrid && L.nearestPoint(state.stopGrid, p, maxDist);
+    return q ? { p: [q[0], q[1]], code: q[2], name: stopInfo(q[2]).name } : null;
+  },
+  pickOnMap(kind, cb) { setPick(kind); state.pickCb = cb; },
+  incidents: () => state.incidents || [],
+  onSessionChange(on) {
+    state.incidents = [];
+    if (on) loadIncidents().then((x) => { state.incidents = x; if (live.isActive() && x.length) live.evaluate(); });
+  },
+  // New hazards ahead go to the coach once each (only while riding and if the coach is connected).
+  onNewHazards(fresh, status) { if (live && live.isActive()) coach.liveAlert(fresh, status); },
+});
+// The coach's live tools and notes go through the live session.
+coachApi.liveStatus = () => live.status();
+coachApi.liveReroute = (hazardId, strategy, note) => live.propose(hazardId, strategy, note);
+coachApi.liveNote = (text) => live.note(text);
 
 // Accounts: what syncs to Firestore is the coach (profile, plan, chat) and home.
 const account = initAccount({

@@ -46,7 +46,7 @@ export function corsHeaders(origin, allowed) {
   if (!origin || !list.includes(origin)) return null;
   return {
     "access-control-allow-origin": origin,
-    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
     "access-control-allow-headers": "content-type",
     "access-control-max-age": "86400",
     vary: "Origin",

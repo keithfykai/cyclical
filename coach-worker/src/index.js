@@ -3,6 +3,7 @@
 import { buildSystemPrompt } from "./prompt.js";
 import { TOOLS, TOOL_NAMES } from "./tools.js";
 import { LIMITS, corsHeaders, sanitizeMessages, pickReply, contextJson } from "./guard.js";
+import { incidentsBody, CACHE_SECONDS } from "./incidents.js";
 import { telegramWebhook, telegramSetup, runDaily } from "./telegram/bot.js";
 import { racesResponse, refreshRaces } from "./races.js";
 import { REFUSAL, cleanMessages, detectInjection, leaksPrompt, userText } from "./guardrails.js";
@@ -23,6 +24,7 @@ export default {
     const cors = corsHeaders(request.headers.get("origin"), env.ALLOWED_ORIGINS);
     const { pathname } = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
+    if (pathname === "/incidents" && request.method === "GET") return incidents(request, env, cors);
     // Upcoming races for the profile's race picker: public facts, so any page may read them.
     if (pathname === "/races" && request.method === "GET") {
       try {
@@ -110,6 +112,25 @@ export default {
     ctx.waitUntil(refreshRaces(env, event.scheduledTime || Date.now()).catch((err) => console.error("race refresh failed:", err)));
   },
 };
+
+/** LTA traffic incidents for the live session, from the same allowed origins as the coach. */
+async function incidents(request, env, cors) {
+  if (!cors) return json({ error: "This site is not allowed to use the coach." }, 403);
+  const cacheKey = new Request(new URL("/incidents", request.url).toString());
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const hit = cache && (await cache.match(cacheKey));
+  if (hit) return json(await hit.json(), 200, cors);
+  try {
+    const body = await incidentsBody(env);
+    if (cache && body.enabled) {
+      await cache.put(cacheKey, new Response(JSON.stringify(body), { headers: { "cache-control": `max-age=${CACHE_SECONDS}` } }));
+    }
+    return json(body, 200, cors);
+  } catch (err) {
+    console.error("incidents failed:", err);
+    return json({ error: "Traffic incidents are unavailable right now." }, 502, cors);
+  }
+}
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {

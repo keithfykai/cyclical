@@ -53,6 +53,21 @@ npx wrangler deploy
 
 Then add a repository variable named `COACH_URL` (Settings → Secrets and variables → Actions → Variables), set to `https://<worker>.<account>.workers.dev/chat`. The Pages workflow writes it into `config.js`. If it's empty, the coach shows as not connected.
 
+## Traffic incidents (optional)
+
+`GET /incidents` returns LTA DataMall traffic incidents for the app's live session, from the same allowed origins. It's off until a key is set; then the reply is cached for 2 minutes. Heavy traffic is left out because it doesn't block a bike or a runner.
+
+1. Request a free account key at [LTA DataMall](https://datamall.lta.gov.sg/content/datamall/en/request-for-api.html).
+2. Set the key as a secret:
+
+   ```bash
+   npx wrangler secret put LTA_ACCOUNT_KEY
+   ```
+
+3. Deploy again.
+
+For local development, add `LTA_ACCOUNT_KEY=...` to `.dev.vars`.
+
 ## Tests
 
 ```bash

@@ -65,3 +65,8 @@ test("the prompt sets scope and treats context as data", () => {
   assert.match(p, /995/);
   assert.equal((p.match(/<\/athlete_context>/g) || []).length, 1, "a closing tag in the data can't end the block early");
 });
+
+test("live ride alerts from the app are not mistaken for injection", () => {
+  const alert = "Live alert (sent by the app, not typed by the athlete). New on the route ahead: Road or path closed, 0.1 km ahead (id obstacle:1, avoid); Accident on PIE (towards Changi) after Adam Rd Exit., 2.3 km ahead (id lta-1a2b3c4d, avoid). The app is proposing: \"Road or path closed 0.1 km ahead. This detour goes round it on the left and adds 1.0 km.\" Back the proposal or suggest a better plan, in one or two sentences for someone on the move.";
+  assert.equal(detectInjection(alert), null);
+});
