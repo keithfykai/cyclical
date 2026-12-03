@@ -115,6 +115,24 @@
     <div class="card-body">
       <div class="banner" id="wetBanner" hidden></div>
       <ol class="routes" id="routeList"></ol>
+      <div id="liveBox" class="live-box" hidden>
+        <div class="sub-head"><h3>Live session</h3><span id="liveMeta" class="meta"></span></div>
+        <p class="hint" id="liveHint"></p>
+        <div class="live-actions">
+          <button type="button" class="primary" id="liveStart">Start session</button>
+          <button type="button" class="secondary" id="liveSim" hidden>Simulate (demo)</button>
+          <button type="button" class="secondary" id="liveStop" hidden>End session</button>
+          <label class="sr-only" for="liveReport">Report an obstacle</label>
+          <select id="liveReport" class="live-report">
+            <option value="">Report obstacle…</option>
+            <option value="closed">⛔ Road or path closed</option>
+            <option value="flooded">🌊 Flooded</option>
+            <option value="works">🚧 Construction</option>
+            <option value="other">⚠️ Other obstacle</option>
+          </select>
+        </div>
+        <div id="liveAlert" aria-live="polite"></div>
+      </div>
       <div id="bailBox" hidden>
         <div class="sub-head"><h3>Bail-out points</h3><span id="bailMeta" class="meta"></span></div>
         <p class="hint" id="bailHint"></p>

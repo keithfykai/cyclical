@@ -17,6 +17,8 @@ const TOOL_LABEL = {
   save_week_plan: "Writing your plan…",
   update_plan_sessions: "Updating your plan…",
   set_session_done: "Ticking it off…",
+  get_live_route_status: "Checking the route ahead…",
+  propose_reroute: "Working out a new route…",
 };
 const MAX_PHOTOS = 3;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -31,6 +33,15 @@ const CHIPS = [
   "I'm tired today",
   "I missed yesterday's session",
 ];
+
+/** Whole sentences that fit in max characters (or the first max characters with an ellipsis). */
+function firstSentences(text, max) {
+  const t = String(text).replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+  return end > 40 ? cut.slice(0, end + 1) : `${cut.slice(0, max - 1).trimEnd()}…`;
+}
 
 export function initCoach(app) {
   const $ = (s) => document.querySelector(s);
@@ -185,6 +196,7 @@ export function initCoach(app) {
             .map((t) => `<img src="${t}" alt="Photo you shared">`).join("");
           return `<div class="coach-msg user">${thumbs ? `<div class="msg-thumbs">${thumbs}</div>` : ""}${app.escapeHtml(v.text)}</div>`;
         }
+        if (v.type === "live") return `<div class="coach-msg live-note">📍 ${app.escapeHtml(v.text)}</div>`;
         if (v.type === "plan-update") return planUpdateCard(v);
         if (v.type === "coach") return `<div class="coach-msg coach">${L.coachText(v.text)}</div>`;
         if (v.type === "error") return `<div class="coach-msg error" role="alert">${app.escapeHtml(v.text)}</div>`;
@@ -394,8 +406,13 @@ export function initCoach(app) {
     return j.message;
   }
 
-  async function send(text) {
+  /**
+   * Send a message and run the agent loop. With `alert`, the message comes from the app (a live
+   * ride alert): it's shown as a short note instead of a user bubble and never carries photos.
+   */
+  async function send(text, alert = null) {
     if (!url) {
+      if (alert) return; // no coach on this site: the live panel's own proposal stands
       s.view.push({ type: "user", text }, { type: "error", text: "The AI Coach isn't connected on this site yet: config.js has no COACH_URL." });
       save(); render();
       return;
@@ -403,9 +420,8 @@ export function initCoach(app) {
     // Older photos become short notes; only this message's photos are sent in full.
     s.messages = L.stripImages(s.messages);
     const snapshot = s.messages.length;
-    const sending = photos;
-    photos = [];
-    renderPhotos();
+    const sending = alert ? [] : photos;
+    if (!alert) { photos = []; renderPhotos(); }
     const words = text || (sending.length ? "Here’s my activity. How did it go?" : "");
     s.messages.push({
       role: "user",
@@ -413,14 +429,17 @@ export function initCoach(app) {
         ? [{ type: "text", text: words }, ...sending.map((p) => ({ type: "image_url", image_url: { url: p.full } }))]
         : words,
     });
-    s.view.push({ type: "user", text: words, ...(sending.length ? { thumbs: sending.map((p) => p.thumb) } : {}) });
+    s.view.push(alert ? { type: "live", text: alert } : { type: "user", text: words, ...(sending.length ? { thumbs: sending.map((p) => p.thumb) } : {}) });
     setBusy("Thinking…");
     render();
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const msg = await callCoach();
         s.messages.push(msg);
-        if (msg.content && msg.content.trim() && !(msg.tool_calls && msg.tool_calls.length)) s.view.push({ type: "coach", text: msg.content });
+        if (msg.content && msg.content.trim() && !(msg.tool_calls && msg.tool_calls.length)) {
+          s.view.push({ type: "coach", text: msg.content });
+          if (alert && app.liveNote) app.liveNote(firstSentences(msg.content, 320)); // the rider sees it on the map panel
+        }
         const calls = msg.tool_calls || [];
         if (!calls.length) break;
         for (const c of calls) {
@@ -436,15 +455,34 @@ export function initCoach(app) {
       }
     } catch (err) {
       s.messages.length = snapshot; // drop the half-finished turn so the conversation stays valid
-      s.view.push({ type: "error", text: `${err.message} Your message wasn't answered; try again.` });
-      $("#coachInput").value = text;
-      if (sending.length && !photos.length) { photos = sending; } // give the photos back to retry
+      if (alert) {
+        s.view.push({ type: "error", text: `${err.message} The coach couldn't look at this alert; the app's own proposal stands.` });
+      } else {
+        s.view.push({ type: "error", text: `${err.message} Your message wasn't answered; try again.` });
+        $("#coachInput").value = text;
+        if (sending.length && !photos.length) { photos = sending; } // give the photos back to retry
+      }
     }
     s.messages = L.stripImages(s.messages); // keep stored history small
     busy = false;
     renderPhotos();
     save();
     render();
+    if (pendingAlert) { const a = pendingAlert; pendingAlert = null; send(a.text, a.short); }
+  }
+
+  // ---------- Live ride alerts ----------
+  // The app calls this once per new hazard on the route ahead. The model sees labels and km,
+  // never coordinates. If the coach is busy, the latest alert waits for it.
+  let pendingAlert = null;
+  function liveAlert(hazards, status) {
+    if (!url || !hazards.length) return;
+    const lines = hazards.map((h) => `${h.label}${h.aheadM === null || h.aheadM === undefined ? "" : `, ${(h.aheadM / 1000).toFixed(1)} km ahead`} (id ${h.id}, ${h.severity})`);
+    const proposal = status && status.pending_proposal ? ` The app is proposing: "${status.pending_proposal.summary}"` : " The app hasn't proposed a reroute.";
+    const text = `Live alert (sent by the app, not typed by the athlete). New on the route ahead: ${lines.join("; ")}.${proposal} Back the proposal or suggest a better plan, in one or two sentences for someone on the move.`;
+    const short = `Live alert: ${hazards.map((h) => h.label).join(", ")}`;
+    if (busy) { pendingAlert = { text, short }; return; }
+    send(text, short);
   }
 
   // ---------- Tools (run in the browser) ----------
@@ -488,6 +526,14 @@ export function initCoach(app) {
         save();
         return { ok: true, date: args.date, done: args.done === true, progress: L.planProgress(s.plan) };
       }
+      case "get_live_route_status":
+        return app.liveStatus ? app.liveStatus() : { active: false, note: "Live sessions aren't available here." };
+      case "propose_reroute": {
+        if (!app.liveReroute) return { ok: false, error: "Live sessions aren't available here." };
+        const strategy = ["auto", "detour", "shorten", "shelter"].includes(args.strategy) ? args.strategy : "auto";
+        const summary = await app.liveReroute(String(args.hazard_id || ""), strategy, String(args.note || "").slice(0, 200));
+        return { ok: true, shown_to_athlete: true, summary, note: "Proposed only: the route changes when the athlete taps Accept." };
+      }
       default:
         return { error: `Unknown tool ${name}` };
     }
@@ -495,6 +541,7 @@ export function initCoach(app) {
 
   return {
     open: () => setOpen(true),
+    liveAlert,
     /** Everything the coach keeps, for syncing to the athlete's account. */
     getState: () => ({ profile: s.profile, plan: s.plan, messages: s.messages, view: s.view, session: s.session }),
     /** Replace the coach's state (from the account), without reporting it back as a change. */

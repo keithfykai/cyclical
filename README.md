@@ -34,6 +34,7 @@ Lightning and heavy rain near a route are also added to the route's weather bann
 
 - `index.html`: the landing page (self-contained; it shares the app's palette and fonts but not `styles.css`).
 - `app.html`, `styles.css`, `app.js`: the app (map, form, routing, weather).
+- `live.js`: the live session (following the rider, hazards ahead, reroute proposals).
 - `lib.js`: pure geometry and scoring functions, covered by `npm test` (`node --test tests/*.test.js`).
 - `config.js`: your local settings (gitignored). Start from `config.example.js`. On GitHub Pages, `.github/workflows/pages.yml` writes it at deploy time from the `MAPBOX_TOKEN` repository secret. The token still reaches visitors' browsers (every web map's does), so restrict it to your site's URLs in your Mapbox account. The data.gov.sg weather API works without a key, so no private key is used.
 - `scripts/prepare_data.py`: rebuilds `data/` from the source files:
@@ -90,6 +91,25 @@ How it works:
 - **What the model sees:** place names and settings, never coordinates, and only whether a home is set.
 - **Plan checks:** plans are checked by `normalizePlan` in `lib.js`, which keeps distances within what the route builder can make.
 - **Setup:** `coach-worker/README.md` covers running and deploying the Worker. `COACH_URL` in `config.js` points the site at it.
+
+## Live reroute
+
+Under the route list, **Start session** follows the athlete along the selected ride or run (`live.js`). Every 10 seconds, and when new data arrives, it checks the next 5 km for:
+
+| Hazard | Source | Severity | What the app proposes |
+| --- | --- | --- | --- |
+| Lightning within 10 km | NEA, data.gov.sg | stop | Shelter at the nearest bus stop; wait 30 minutes after the last strike |
+| Reported obstacle (closed, flooded, works, other) | the athlete: **Report obstacle…** | avoid | A detour round it |
+| LTA traffic incident | LTA DataMall, via the Worker's `/incidents` | avoid | A detour round it |
+| Heavy rain at a nearby gauge | NEA | caution | The short way to the finish |
+| Flood alert naming an area on the route | NEA | caution | The short way to the finish |
+
+- **Propose, then accept:** a proposal is drawn as a green dashed line with **Accept new route** and **Keep my route**. The route changes only when the athlete taps Accept.
+- **Detours:** the app leaves the route 500 m before the hazard (turning back if the athlete is already closer), routes through a point 350 to 1200 m to either side, and rejoins after it. It tries all 6 of these at once and keeps the shortest one that stays at least 80 m from the hazard. Lightning is never detoured.
+- **Before setting off,** a reported obstacle anywhere on the route gets a detour too.
+- **The coach:** while riding, each new hazard is sent to the AI Coach once, as a message from the app. The coach reads `get_live_route_status`, backs the app's proposal or makes its own with `propose_reroute`, and its reply appears under the proposal. It sees hazard names and km only, never coordinates. Without a connected coach, the app's own proposal stands.
+- **Demo:** add `?demo` to the URL for **Simulate (demo)**, which plays the ride quickly and pauses at each proposal. The console also gets `liveDemo.obstacleAtKm(8)`.
+- **Traffic incidents** are off until the Worker has an `LTA_ACCOUNT_KEY` secret (see `coach-worker/README.md`).
 
 ## Accounts and sync
 

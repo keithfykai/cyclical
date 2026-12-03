@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { corsHeaders, sanitizeMessages, pickReply, LIMITS, contextJson } from "../src/guard.js";
 import { TOOLS, TOOL_NAMES } from "../src/tools.js";
 import { buildSystemPrompt } from "../src/prompt.js";
+import { parseIncidents, incidentsBody } from "../src/incidents.js";
 
 const ALLOWED = "https://keithfykai.github.io,http://localhost:8765";
 
@@ -89,4 +90,39 @@ test("plan-changing tools are offered", () => {
   assert.ok(TOOL_NAMES.has("set_session_done"));
   const upd = TOOLS.find((t) => t.function.name === "update_plan_sessions").function.parameters;
   assert.ok(upd.properties.sessions.items.properties.sport.enum.includes("rest"));
+});
+
+test("live reroute tools are offered and the prompt keeps the athlete in charge", () => {
+  assert.ok(TOOL_NAMES.has("get_live_route_status"));
+  const p = TOOLS.find((t) => t.function.name === "propose_reroute").function.parameters;
+  assert.deepEqual(p.required, ["hazard_id", "strategy"]);
+  assert.deepEqual(p.properties.strategy.enum, ["auto", "detour", "shorten", "shelter"]);
+  const out = sanitizeMessages([
+    { role: "user", content: "Live alert (sent by the app, not typed by the athlete)." },
+    { role: "assistant", content: "", tool_calls: [{ id: "a", function: { name: "propose_reroute", arguments: "{\"hazard_id\":\"lightning\",\"strategy\":\"shelter\"}" } }] },
+    { role: "tool", tool_call_id: "a", content: "{\"ok\":true}" },
+  ], TOOL_NAMES);
+  assert.equal(out[1].tool_calls[0].function.name, "propose_reroute");
+  const prompt = buildSystemPrompt(new Date("2026-12-03T00:00:00Z"));
+  assert.match(prompt, /Lightning within 10 km means stop/);
+  assert.match(prompt, /Never say the route was changed/);
+});
+
+test("LTA incidents: off without a key, parsed and filtered with one", async () => {
+  assert.deepEqual(await incidentsBody({}), { enabled: false, incidents: [] });
+  const raw = { value: [
+    { Type: "Accident", Latitude: 1.3201, Longitude: 103.8462, Message: "(3/12)14:05 Accident on PIE (towards Changi) after Adam Rd Exit." },
+    { Type: "Heavy Traffic", Latitude: 1.33, Longitude: 103.85, Message: "(3/12)14:06 Heavy traffic on CTE." },
+    { Type: "Roadwork", Latitude: 0, Longitude: 0, Message: "bad coordinates" },
+  ] };
+  const out = parseIncidents(raw);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].label, "Accident on PIE (towards Changi) after Adam Rd Exit.");
+  assert.match(out[0].id, /^lta-[0-9a-f]{8}$/); // no coordinates: ids are shown to the model
+  assert.deepEqual(out[0].p, [103.8462, 1.3201]);
+  let sentKey = null;
+  const body = await incidentsBody({ LTA_ACCOUNT_KEY: "k" }, async (url, init) => { sentKey = init.headers.AccountKey; return { ok: true, json: async () => raw }; });
+  assert.equal(sentKey, "k");
+  assert.equal(body.enabled, true);
+  assert.equal(body.incidents.length, 1);
 });

@@ -11,6 +11,7 @@ import {
   authErrorMessage, userDocData, chatDocData, parseChatDoc,
   trainingPhase, planProgress, coachContext,
   mergePlanSessions, setSessionDone, stripImages,
+  trackProgress, samplesAhead, hazardsAhead, detourCandidates, minDistToLine, clearanceFrom, spliceDetour, liveStatusForModel,
 } from "../lib.js";
 
 const S = [103.8198, 1.3521];
@@ -430,4 +431,95 @@ test("stripImages keeps the words and notes the photos", () => {
   assert.equal(out[0].content, "My long run\n[1 photo shared earlier; see the coach's reply about it]");
   assert.equal(out[1].content, "Nice run");
   assert.equal(out[2].content, "Thanks");
+});
+
+// ---------- Live session ----------
+const eastLine = (km) => resample([S, offsetPoint(S, 90, km * 1000)], 25);
+
+test("trackProgress: follows the rider forward and ignores bad fixes", () => {
+  const s = eastLine(5);
+  const a = trackProgress(s, offsetPoint(S, 90, 1000), 0);
+  assert.ok(a.onRoute && Math.abs(a.d - 1000) <= 25, JSON.stringify(a));
+  const off = trackProgress(s, offsetPoint(offsetPoint(S, 90, 1200), 0, 300), a.idx);
+  assert.equal(off.onRoute, false);
+  assert.equal(off.idx, a.idx, "progress holds while off route");
+  const back = trackProgress(s, offsetPoint(S, 90, 960), a.idx);
+  assert.ok(back.idx >= a.idx, "never goes backwards");
+});
+
+test("trackProgress: a loop's return leg doesn't jump progress to the start", () => {
+  const out = offsetPoint(S, 90, 2000);
+  const s = resample([S, out, offsetPoint(S, 0, 30)], 25); // out east and back beside the start
+  const nearStart = trackProgress(s, offsetPoint(S, 90, 100), 0);
+  assert.ok(nearStart.d < 200);
+  const atTurn = trackProgress(s, out, trackProgress(s, offsetPoint(S, 90, 1500), nearStart.idx).idx);
+  assert.ok(atTurn.d > 1900, JSON.stringify(atTurn));
+});
+
+test("hazardsAhead: lightning means stop, obstacles ahead mean avoid, behind ones are ignored", () => {
+  const s = eastLine(8);
+  const idx = trackProgress(s, offsetPoint(S, 90, 2000), 0, { ahead: 3000 }).idx;
+  const obstacles = [
+    { id: "a", p: offsetPoint(S, 90, 3500), label: "Road closed" },
+    { id: "b", p: offsetPoint(S, 90, 1000), label: "Behind" },
+    { id: "c", p: offsetPoint(offsetPoint(S, 90, 4000), 0, 500), label: "Off route" },
+  ];
+  const lightning = [{ location: { latitude: S[1] + 0.02, longitude: S[0] }, type: "G" }];
+  const h = hazardsAhead({ samples: s, fromIdx: idx, obstacles, lightning });
+  assert.deepEqual(h.map((x) => x.id), ["lightning", "obstacle:a"]);
+  assert.equal(h[0].severity, "stop");
+  assert.ok(Math.abs(h[1].aheadM - 1500) < 50, h[1].aheadM);
+  assert.deepEqual(hazardsAhead({ samples: s, fromIdx: idx }), []);
+});
+
+test("hazardsAhead: heavy rain near the route ahead, light rain ignored; flood text matched by area", () => {
+  const s = eastLine(6);
+  const st = (id, p) => ({ id, name: id, location: { longitude: p[0], latitude: p[1] } });
+  const rain = {
+    stations: [st("S1", offsetPoint(S, 90, 3000)), st("S2", offsetPoint(S, 90, 4000)), st("S3", offsetPoint(S, 0, 9000))],
+    values: [{ stationId: "S1", value: 2.4 }, { stationId: "S2", value: 0.4 }, { stationId: "S3", value: 9 }],
+  };
+  const h = hazardsAhead({ samples: s, rain, floods: ["Flash flood at Bedok North Ave 3", "Flooding in Jurong"], areaNames: ["Bedok", "Tampines"] });
+  assert.deepEqual(h.map((x) => x.id), ["rain:S1", "flood:Bedok"]);
+  assert.equal(h[0].severity, "caution");
+});
+
+test("detourCandidates: via points on both sides of the hazard, rejoining after it", () => {
+  const s = eastLine(5);
+  const hz = offsetPoint(S, 90, 2000);
+  const c = detourCandidates(s, 0, hz, { offsets: [400] });
+  assert.equal(c.length, 2);
+  for (const x of c) {
+    assert.ok(Math.abs(haversine(x.via, hz) - 400) < 5);
+    assert.ok(s[x.rejoinIdx].d >= 2550 && s[x.rejoinIdx].d <= 2700, s[x.rejoinIdx].d);
+  }
+  assert.ok(c[0].via[1] !== c[1].via[1], "one north, one south of an eastbound route");
+});
+
+test("spliceDetour and minDistToLine", () => {
+  const s = eastLine(2);
+  const det = [[1, 1], [2, 2]];
+  const out = spliceDetour(det, s, s.length - 2);
+  assert.equal(out.length, 4);
+  assert.deepEqual(out.slice(0, 2), det);
+  assert.ok(minDistToLine(s.map((x) => x.p), offsetPoint(S, 0, 100)) - 100 < 2);
+});
+
+test("clearanceFrom: starting near a hazard is fine if the line moves away", () => {
+  const hz = offsetPoint(S, 90, 50); // obstacle 50 m east of the rider
+  const west = resample([S, offsetPoint(S, 270, 1000)], 20).map((x) => x.p); // turn back
+  const east = resample([S, offsetPoint(S, 90, 1000)], 20).map((x) => x.p); // ride through it
+  assert.ok(clearanceFrom(west, hz, 80) >= 80);
+  assert.ok(clearanceFrom(east, hz, 80) < 10);
+});
+
+test("liveStatusForModel: names and distances only, never coordinates", () => {
+  const st = liveStatusForModel({
+    active: true, mode: "ride", doneM: 12345, remainingM: 20000, onRoute: true, finishName: "East Coast Park",
+    hazards: [{ id: "obstacle:a", kind: "obstacle", severity: "avoid", aheadM: 1500, p: [103.9, 1.3], label: "Road closed" }],
+  });
+  assert.equal(st.done_km, 12.3);
+  assert.equal(st.hazards_ahead[0].ahead_km, 1.5);
+  assert.ok(!JSON.stringify(st).includes("103.9"), "no coordinates");
+  assert.equal(liveStatusForModel({ active: false }).active, false);
 });

@@ -157,6 +157,32 @@ TOOLS.push(
       },
     },
   },
+  // Live session: the athlete is out on a route the app is following.
+  {
+    type: "function",
+    function: {
+      name: "get_live_route_status",
+      description: "The live session, if the athlete is out on a route now: km done and to go, whether they're on the route, hazards on the next 5 km (lightning, heavy rain, flood alerts, reported obstacles, traffic incidents) with ids, and any reroute the app is already proposing. Place names and km only.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "propose_reroute",
+      description: "Work out a new route around a hazard and show it to the athlete with Accept and Keep buttons. It replaces any proposal already showing. Nothing changes until the athlete taps Accept. Strategies: detour (go round a hazard at a spot; not for lightning), shorten (head straight to the finish), shelter (nearest bus stop to wait under; the right call for lightning), auto (the app picks by severity).",
+      parameters: {
+        type: "object",
+        properties: {
+          hazard_id: { type: "string", description: "An id from get_live_route_status hazards_ahead, or \"none\" to shorten without a hazard" },
+          strategy: { type: "string", enum: ["auto", "detour", "shorten", "shelter"] },
+          note: { type: "string", description: "One short sentence shown with the proposal, e.g. \"Storm cell over Bishan: shelter, then ride home the short way.\"" },
+        },
+        required: ["hazard_id", "strategy"],
+        additionalProperties: false,
+      },
+    },
+  },
 );
 
 export const TOOL_NAMES = new Set(TOOLS.map((t) => t.function.name));

@@ -348,6 +348,27 @@ button.secondary:hover { background: var(--brand-soft); }
 .bail-arrivals { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; }
 .bail-arrivals li { display: flex; gap: 8px; justify-content: space-between; }
 
+/* Live session: hazards ahead and proposed reroutes */
+.live-box { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.live-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.live-actions button.primary { padding: 9px 16px; }
+.live-report { font: 500 14px var(--font-ui); color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 999px; padding: 8px 12px; }
+.hazards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.hazards .hz { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline; padding: 6px 10px; border-radius: 8px; background: var(--wet-soft); color: var(--ink); }
+.hazards .hz.stop { background: #fde8e8; color: #8a1c1c; }
+.hazards .hz .dist { font: 600 13px var(--font-data); }
+.proposal { border: 2px solid #16a34a; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.proposal p { margin: 0; }
+.proposal.shelter { border-color: #b91c1c; }
+.proposal .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.proposal button.primary { padding: 8px 14px; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hazards .hz.stop { background: #3a1414; color: #ffb4b4; }
+}
+:root[data-theme="dark"] .hazards .hz.stop { background: #3a1414; color: #ffb4b4; }
+.rider-dot { width: 18px; height: 18px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.25), 0 1px 4px rgba(0, 0, 0, 0.4); }
+.obstacle-chip { font-size: 20px; line-height: 1; padding: 3px; border-radius: 999px; background: var(--surface); border: 2px solid #b91c1c; cursor: pointer; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+
 /* ---------- AI Coach ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .top-actions {
@@ -546,3 +567,4 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .plan-update { border-left-color: var(--park); }
 .pu-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
 .pu-list s { color: var(--muted); }
+.coach-msg.live-note { align-self: stretch; max-width: none; background: var(--wet-soft); color: var(--ink); font-size: 13px; }

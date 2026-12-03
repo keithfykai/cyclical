@@ -26,3 +26,6 @@ crons = ["30 21 * * *"]
 #   TELEGRAM_BOT_TOKEN       from @BotFather
 #   TELEGRAM_WEBHOOK_SECRET  a random string; Telegram echoes it in X-Telegram-Bot-Api-Secret-Token
 #   GOOGLE_SERVICE_ACCOUNT   the JSON key of a service account with the "Cloud Datastore User" role
+
+# Live session traffic incidents (GET /incidents), off until this secret is set:
+#   LTA_ACCOUNT_KEY          a free LTA DataMall account key (datamall.lta.gov.sg)
