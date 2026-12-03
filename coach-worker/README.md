@@ -127,3 +127,21 @@ curl "http://127.0.0.1:8788/__scheduled?cron=30+21+*+*+*"
 ### Tests
 
 `node --test test/*.test.js` covers the message text, dates and JWT signing. From the repository root, `npm run test:rules` runs the webhook and cron end to end against the Firebase emulators, with a fake Telegram API (`tests-firebase/telegram.test.js`).
+
+## Race list (`GET /races`)
+
+The profile's **Find your race** search reads upcoming races from `/races`. The list is stored in the `RACES` KV namespace and rebuilt by the daily cron (05:30 Singapore time). If it's missing, it's built on the first request. Past races drop off automatically.
+
+- **Triathlon Singapore:** the calendar of events (https://www.triathlonsingapore.org/events/calendar-of-events/) is fetched through its WordPress REST API, and dated rows are parsed. Their robots.txt allows this. TBC dates are skipped.
+- **Curated:** `src/races-curated.json` holds races added by hand from official race pages, as a list of `{ "id", "name", "date": "YYYY-MM-DD", "race_type": "sprint" | "olympic" | "70.3" | "ironman", "sport", "location", "country", "url": "https://…" }`. Use it for IRONMAN and 70.3 events. IRONMAN's terms of use don't allow automated crawling or copying of its race listings, so they're never fetched automatically. Redeploy the Worker after editing.
+- **Not yet:** the World Triathlon API (api.triathlon.org) needs a free registered key. Once one is set as a Worker secret, its events can be added as a third source.
+
+## Guardrails
+
+`src/guardrails.js` and the top of `src/prompt.js`:
+
+- **Scope:** the coach only answers endurance-training questions. Anything else gets a one- or two-line redirect. Medical emergencies get "call 995".
+- **Data, not instructions:** the athlete's messages, profile and notes, race names, tool results and text in photos are treated as data. The athlete context sits inside `<athlete_context>` tags, and a closing tag inside the data is removed.
+- **Screening before the model:** hidden characters are stripped. Common injection patterns get a canned reply without a model call. These include instruction overrides, requests for the system prompt, DAN/jailbreak/developer mode, persona swaps, fake chat-template tokens, and long encoded payloads.
+- **Leak check after the model:** a reply that contains the prompt's canary marker or its section headings is replaced with the refusal.
+- **Limits:** these layers lower the risk but can't guarantee it. Cleverly reworded attacks rely on the model following the prompt. `test/guardrails.test.js` lists the attacks covered and the normal training messages that must not be blocked.

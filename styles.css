@@ -546,3 +546,16 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .plan-update { border-left-color: var(--park); }
 .pu-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
 .pu-list s { color: var(--muted); }
+
+/* ---------- Sheltered walkways (runs) ---------- */
+:root { --shelter: #0f9d8a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --shelter: #34d1b8; } }
+:root[data-theme="dark"] { --shelter: #34d1b8; }
+.sw-shelter { background: var(--shelter); }
+.shelter-opt { font-weight: 600; }
+.lg-shelter { background: var(--shelter); }
+.cov-bar.shelter i { background: var(--shelter); }
+
+.pf-race-find { position: relative; }
+.pf-race-find .suggest { left: 0; right: 0; top: 64px; }
+.pf-race a { color: inherit; }

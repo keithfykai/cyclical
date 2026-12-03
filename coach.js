@@ -25,6 +25,21 @@ const RACE_LABEL = { sprint: "Sprint triathlon", olympic: "Olympic triathlon", "
 const PHASE_LABEL = { base: "Base phase", build: "Build phase", peak: "Peak phase", taper: "Taper", race_week: "Race week!", done: "Race done" };
 const EXPERIENCE_LABEL = { first_triathlon: "First triathlon", some_races: "A few races done", experienced: "Experienced" };
 const SWIM_LABEL = { beginner: "Beginner", intermediate: "Intermediate", strong: "Strong" };
+const METHOD_LABEL = {
+  polarised: "Polarised (80/20)",
+  classic: "Classic periodisation",
+  maf: "Low heart rate (MAF)",
+  time_crunched: "Time-crunched",
+  norwegian: "Norwegian threshold",
+};
+const METHOD_ABOUT = {
+  "": "The coach uses classic periodisation unless you pick an approach.",
+  polarised: "About 80% easy and 20% genuinely hard intervals, with little in between. Based on Stephen Seiler’s research.",
+  classic: "Base, build, peak and taper phases, three weeks up and one easier. As in Joe Friel’s Triathlete’s Training Bible.",
+  maf: "Most training under a heart-rate cap of 180 minus your age, building a big aerobic base. After Phil Maffetone. Add your age below.",
+  time_crunched: "For about 6–8 hours a week: fewer, harder sessions with sweet-spot and threshold work. After Chris Carmichael.",
+  norwegian: "Lots of easy volume plus 2–3 controlled sessions just under threshold. Inspired by Olav Aleksander Bu’s coaching, scaled for age-groupers.",
+};
 const CHIPS = [
   "Plan my training week",
   "Tomorrow looks wet. Adjust my plan",
@@ -286,7 +301,12 @@ export function initCoach(app) {
       `<h3>${app.escapeHtml(p.race_name || (p.race_type && RACE_LABEL[p.race_type]) || "No race set yet")}</h3>` +
       `<p class="pf-sub">${[raceDate, p.race_name && p.race_type && RACE_LABEL[p.race_type]].filter(Boolean).map(app.escapeHtml).join(" · ")}</p>` +
       (ph ? `<p class="pf-count">${ph.phase === "done" ? "Race done. Well raced!" : `<b>${ph.days < 7 ? ph.days : ph.weeks}</b> ${ph.days < 7 ? "days" : "weeks"} to go · ${PHASE_LABEL[ph.phase]}`}</p>` : "") +
+      (p.race_location || p.race_url
+        ? `<p class="pf-sub">${p.race_location ? `📍 ${app.escapeHtml(p.race_location)}` : ""}` +
+          `${p.race_url ? `${p.race_location ? " · " : ""}<a href="${app.escapeHtml(p.race_url)}" target="_blank" rel="noopener">Race website ↗</a>` : ""}</p>`
+        : "") +
       (p.goal ? `<p class="pf-goal">🎯 ${app.escapeHtml(p.goal)}</p>` : "") +
+      (p.methodology ? `<p class="pf-goal">📈 ${app.escapeHtml(METHOD_LABEL[p.methodology])}</p>` : "") +
       `</section>`;
 
     let plan;
@@ -307,13 +327,23 @@ export function initCoach(app) {
       `<section class="pf-section"><div class="pf-head"><h3>About you</h3><span>The coach reads this every chat</span></div>` +
       `<form id="pfForm" class="pf-form" novalidate>` +
       `<fieldset><legend>Race</legend>` +
+      `<div class="pf-field pf-wide pf-race-find"><label for="pf-race-find">Find your race</label>` +
+      `<input id="pf-race-find" type="search" autocomplete="off" placeholder="Search upcoming races…" role="combobox" aria-expanded="false" aria-controls="pf-race-list">` +
+      `<ul class="suggest" id="pf-race-list" role="listbox" hidden></ul>` +
+      `<small id="pf-race-note">Upcoming races, refreshed daily. Or type your race below.</small></div>` +
+      `<input type="hidden" name="race_location" value="${app.escapeHtml(p.race_location || "")}">` +
+      `<input type="hidden" name="race_url" value="${app.escapeHtml(p.race_url || "")}">` +
       field("name", "Your first name", text("name", p.name, 'maxlength="60" autocomplete="given-name"')) +
       field("race_name", "Race name", text("race_name", p.race_name, 'maxlength="80" placeholder="e.g. IRONMAN 70.3 Bintan"')) +
       field("race_type", "Distance", `<select id="pf-race_type" name="race_type">${opts(RACE_LABEL, p.race_type, "Choose…")}</select>`) +
       field("race_date", "Race date", `<input id="pf-race_date" name="race_date" type="date" value="${p.race_date || ""}">`) +
       field("goal", "Goal", text("goal", p.goal, 'maxlength="120" placeholder="e.g. Finish strong, or sub 6 hours"')) +
       `</fieldset><fieldset><legend>Training</legend>` +
+      `<div class="pf-field pf-wide"><label for="pf-methodology">Training approach</label>` +
+      `<select id="pf-methodology" name="methodology">${opts(METHOD_LABEL, p.methodology, "Let the coach decide")}</select>` +
+      `<small id="pf-method-about">${app.escapeHtml(METHOD_ABOUT[p.methodology || ""])}</small></div>` +
       field("experience", "Experience", `<select id="pf-experience" name="experience">${opts(EXPERIENCE_LABEL, p.experience, "Choose…")}</select>`) +
+      field("age", "Age", num("age", p.age, 14, 90), "For heart-rate targets") +
       field("weekly_hours", "Hours a week", num("weekly_hours", p.weekly_hours, 1, 40, 0.5)) +
       field("long_ride_km", "Longest recent ride (km)", num("long_ride_km", p.long_ride_km, 0, 400)) +
       field("long_run_km", "Longest recent run (km)", num("long_run_km", p.long_run_km, 0, 60, 0.5)) +
@@ -337,7 +367,90 @@ export function initCoach(app) {
     box.innerHTML = race + plan + form;
   }
 
+  // ---------- Race picker ----------
+  // The coach Worker serves upcoming races at /races, rebuilt daily from Triathlon Singapore's
+  // calendar and a curated list of official race pages.
+  const racesUrl = url ? url.replace(/\/chat$/, "/races") : "";
+  let races = null, racesAt = 0, racesError = "";
+  async function loadRaces() {
+    if (races && Date.now() - racesAt < 60 * 60 * 1000) return races;
+    if (!racesUrl) throw new Error("The race list needs the coach service (COACH_URL).");
+    const r = await fetch(racesUrl);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    races = Array.isArray(j.races) ? j.races : [];
+    racesAt = Date.now();
+    return races;
+  }
+  const raceDay = (d) => new Date(`${d}T00:00:00+08:00`).toLocaleDateString("en-SG", { timeZone: "Asia/Singapore", day: "numeric", month: "short", year: "numeric" });
+  let raceMatches = [], raceActive = -1;
+  function renderRaceList() {
+    const list = document.getElementById("pf-race-list");
+    const input = document.getElementById("pf-race-find");
+    if (!list) return;
+    list.innerHTML = raceMatches.map((r, i) =>
+      `<li role="option" data-race="${i}" aria-selected="${i === raceActive}">${app.escapeHtml(r.name)}` +
+      `<small>${app.escapeHtml([raceDay(r.date), r.location, r.sport !== "triathlon" ? r.sport : ""].filter(Boolean).join(" · "))}</small></li>`).join("");
+    list.hidden = !raceMatches.length;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+  }
+  async function searchRaces(q) {
+    const note = document.getElementById("pf-race-note");
+    try {
+      const all = await loadRaces();
+      racesError = "";
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      raceMatches = all.filter((r) => words.every((w) => `${r.name} ${r.location} ${r.sport}`.toLowerCase().includes(w))).slice(0, 8);
+      raceActive = -1;
+      if (note) note.textContent = all.length
+        ? (raceMatches.length || !q ? `${all.length} upcoming races, refreshed daily. Or type your race below.` : "No match. Type your race below instead.")
+        : "No upcoming races listed yet. Type your race below.";
+    } catch (err) {
+      racesError = err.message;
+      raceMatches = [];
+      if (note) note.textContent = `Race list unavailable (${racesError}). Type your race below.`;
+    }
+    renderRaceList();
+  }
+  function chooseRace(r) {
+    const form = document.getElementById("pfForm");
+    if (!form || !r) return;
+    form.elements.race_name.value = r.name;
+    form.elements.race_date.value = r.date;
+    form.elements.race_type.value = r.race_type || ""; // unknown distance: let the athlete choose
+    form.elements.race_location.value = r.location || "";
+    form.elements.race_url.value = r.url || "";
+    document.getElementById("pf-race-find").value = "";
+    raceMatches = [];
+    renderRaceList();
+    const note = document.getElementById("pf-race-note");
+    if (note) note.textContent = `Picked ${r.name} on ${raceDay(r.date)}. Press Save profile to keep it.`;
+  }
+  $("#coachProfileView").addEventListener("input", (e) => {
+    if (e.target.id === "pf-race-find") searchRaces(e.target.value.trim());
+  });
+  $("#coachProfileView").addEventListener("focusin", (e) => {
+    if (e.target.id === "pf-race-find" && !e.target.value) searchRaces("");
+  });
+  $("#coachProfileView").addEventListener("keydown", (e) => {
+    if (e.target.id !== "pf-race-find" || !raceMatches.length) return;
+    if (e.key === "ArrowDown") { raceActive = Math.min(raceMatches.length - 1, raceActive + 1); renderRaceList(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { raceActive = Math.max(0, raceActive - 1); renderRaceList(); e.preventDefault(); }
+    else if (e.key === "Enter") { e.preventDefault(); chooseRace(raceMatches[Math.max(0, raceActive)]); }
+    else if (e.key === "Escape") { raceMatches = []; renderRaceList(); }
+  });
+  $("#coachProfileView").addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li[data-race]");
+    if (!li) return;
+    e.preventDefault();
+    chooseRace(raceMatches[+li.dataset.race]);
+  });
+
   $("#coachProfileView").addEventListener("change", (e) => {
+    if (e.target.id === "pf-methodology") {
+      $("#pf-method-about").textContent = METHOD_ABOUT[e.target.value] || "";
+      return;
+    }
     const cb = e.target.closest("input[data-done]");
     if (!cb || !s.plan) return;
     const x = s.plan.sessions[+cb.dataset.done];
@@ -359,6 +472,8 @@ export function initCoach(app) {
     const numOrClear = (k) => (val(k) === "" ? "" : +val(k));
     const update = {
       name: val("name"), race_name: val("race_name"), race_type: val("race_type"), race_date: val("race_date"), goal: val("goal"),
+      race_location: val("race_location"), race_url: val("race_url"),
+      methodology: val("methodology"), age: numOrClear("age"),
       experience: val("experience"), weekly_hours: numOrClear("weekly_hours"), long_ride_km: numOrClear("long_ride_km"),
       long_run_km: numOrClear("long_run_km"), swim_level: val("swim_level"), rest_day: val("rest_day"), long_days: f.getAll("long_days"),
       ftp_w: numOrClear("ftp_w"), run_threshold_pace: val("run_threshold_pace"), swim_css_per_100m: val("swim_css_per_100m"),

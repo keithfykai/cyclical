@@ -4,6 +4,8 @@ import { buildSystemPrompt } from "./prompt.js";
 import { TOOLS, TOOL_NAMES } from "./tools.js";
 import { LIMITS, corsHeaders, sanitizeMessages, pickReply, contextJson } from "./guard.js";
 import { telegramWebhook, telegramSetup, runDaily } from "./telegram/bot.js";
+import { racesResponse, refreshRaces } from "./races.js";
+import { REFUSAL, cleanMessages, detectInjection, leaksPrompt, userText } from "./guardrails.js";
 
 // Same provider as lunch-uncle: OpenCode Go's OpenAI-compatible endpoint.
 const LLM_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
@@ -21,6 +23,15 @@ export default {
     const cors = corsHeaders(request.headers.get("origin"), env.ALLOWED_ORIGINS);
     const { pathname } = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
+    // Upcoming races for the profile's race picker: public facts, so any page may read them.
+    if (pathname === "/races" && request.method === "GET") {
+      try {
+        return await racesResponse(env, { "access-control-allow-origin": "*" });
+      } catch (err) {
+        console.error("races failed:", err);
+        return json({ error: "The race list is unavailable right now." }, 503, { "access-control-allow-origin": "*" });
+      }
+    }
     if (pathname !== "/chat" || request.method !== "POST") return new Response("Not found", { status: 404 });
     if (!cors) return json({ error: "This site is not allowed to use the coach." }, 403);
     if (!env.OPENCODE_API_KEY) return json({ error: "The coach has no model key configured." }, 500, cors);
@@ -42,6 +53,18 @@ export default {
       return json({ error: `Bad request: ${err.message}` }, 400, cors);
     }
     const session = typeof body.session === "string" && UUID.test(body.session) ? body.session : crypto.randomUUID();
+
+    // Guardrails: strip hidden characters, and answer well-known injection attempts in the newest
+    // message without calling the model at all.
+    messages = cleanMessages(messages);
+    const newest = messages.at(-1);
+    if (newest.role === "user") {
+      const hit = detectInjection(userText(newest.content));
+      if (hit) {
+        console.log("guardrail blocked:", hit);
+        return json({ message: { role: "assistant", content: REFUSAL }, finish: "guardrail" }, 200, cors);
+      }
+    }
 
     try {
       const res = await fetch(`${LLM_BASE_URL}/chat/completions`, {
@@ -66,7 +89,13 @@ export default {
       const data = await res.json();
       const choice = data.choices && data.choices[0];
       if (!choice) return json({ error: "The coach's model sent an empty reply." }, 502, cors);
-      return json({ message: pickReply(choice.message), finish: choice.finish_reason || null }, 200, cors);
+      const reply = pickReply(choice.message);
+      // Guardrail: never pass on a reply that quotes the system prompt.
+      if (leaksPrompt(reply.content) || leaksPrompt(reply.reasoning_content)) {
+        console.log("guardrail blocked: prompt leak");
+        return json({ message: { role: "assistant", content: REFUSAL }, finish: "guardrail" }, 200, cors);
+      }
+      return json({ message: reply, finish: choice.finish_reason || null }, 200, cors);
     } catch (err) {
       console.error("coach failed:", err);
       const timedOut = err && err.name === "TimeoutError";
@@ -77,6 +106,8 @@ export default {
   // The morning Telegram message (cron in wrangler.toml, 21:30 UTC = 05:30 in Singapore).
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runDaily(env, event.scheduledTime || Date.now()));
+    // Rebuild the upcoming race list once a day.
+    ctx.waitUntil(refreshRaces(env, event.scheduledTime || Date.now()).catch((err) => console.error("race refresh failed:", err)));
   },
 };
 

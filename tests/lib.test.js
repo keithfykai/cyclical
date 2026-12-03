@@ -10,7 +10,7 @@ import {
   normalizeProfile, normalizePlan, sessionActions, coachText,
   authErrorMessage, userDocData, chatDocData, parseChatDoc,
   trainingPhase, planProgress, coachContext,
-  mergePlanSessions, setSessionDone, stripImages,
+  mergePlanSessions, setSessionDone, stripImages, METHODOLOGIES,
 } from "../lib.js";
 
 const S = [103.8198, 1.3521];
@@ -430,4 +430,23 @@ test("stripImages keeps the words and notes the photos", () => {
   assert.equal(out[0].content, "My long run\n[1 photo shared earlier; see the coach's reply about it]");
   assert.equal(out[1].content, "Nice run");
   assert.equal(out[2].content, "Thanks");
+});
+
+test("normalizeProfile: training methodology and age", () => {
+  const p = normalizeProfile({}, { methodology: "maf", age: 41 });
+  assert.equal(p.methodology, "maf");
+  assert.equal(p.age, 41);
+  assert.equal(normalizeProfile(p, { methodology: "made-up" }).methodology, "maf");
+  assert.equal(normalizeProfile(p, { methodology: "" }).methodology, undefined);
+  assert.equal(normalizeProfile({}, { age: 7 }).age, 14);
+  assert.equal(METHODOLOGIES.length, 5);
+});
+
+test("normalizeProfile: race location and a safe https race link", () => {
+  const p = normalizeProfile({}, { race_location: "Singapore", race_url: "https://t100triathlon.com/singapore/" });
+  assert.equal(p.race_location, "Singapore");
+  assert.equal(p.race_url, "https://t100triathlon.com/singapore/");
+  assert.equal(normalizeProfile({}, { race_url: "javascript:alert(1)" }).race_url, undefined);
+  assert.equal(normalizeProfile({}, { race_url: "http://insecure.example" }).race_url, undefined);
+  assert.equal(normalizeProfile(p, { race_url: "" }).race_url, undefined);
 });
