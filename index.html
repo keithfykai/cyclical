@@ -226,12 +226,17 @@
     <div class="coach-view" id="coachChatView" role="tabpanel" aria-labelledby="coachTabChat">
       <div class="coach-log" id="coachLog" role="log" aria-live="polite"></div>
       <div class="coach-chips" id="coachChips"></div>
+      <div class="coach-photos" id="coachPhotos" hidden aria-label="Photos to send"></div>
       <form class="coach-form" id="coachForm">
+        <button type="button" class="icon-btn coach-attach" id="coachAttach" aria-label="Add photos of an activity" title="Add photos (up to 3)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6l1.5-2.5h4L15.5 6"/></svg>
+        </button>
+        <input type="file" id="coachFile" accept="image/*" multiple hidden>
         <label for="coachInput" class="sr-only">Message the coach</label>
         <textarea id="coachInput" rows="2" placeholder="Ask your coach…" maxlength="2000"></textarea>
         <button type="submit" class="primary" id="coachSend">Send</button>
       </form>
-      <p class="coach-note">AI suggestions, not medical advice. Messages go to an AI model provider; don’t share private details.</p>
+      <p class="coach-note">AI suggestions, not medical advice. Messages and photos go to an AI model provider; photos are resized and their location data removed first. Don’t share private details.</p>
     </div>
     <div class="coach-view coach-profile" id="coachProfileView" role="tabpanel" aria-labelledby="coachTabProfile" hidden></div>
   </section>

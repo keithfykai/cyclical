@@ -80,6 +80,8 @@ The **AI Coach** button at the top right of the map opens a chat that plans the 
   - A brick gets separate **Build ride leg** and **Build run leg** buttons.
   - Swims get **Find a pool**, and strength sessions get **Find a gym**.
 - **Quick prompts:** "Plan my training week", "Tomorrow looks wet", "I'm tired today" and "I missed yesterday's session".
+- **Photos:** the 📷 button attaches up to 3 photos from the gallery, for example a Strava or Garmin screenshot. Each one is redrawn on a canvas in the browser, which resizes it to 1600 px and strips location data. The coach reads the visible stats, compares them with that day's planned session, gives feedback and can tick the session done. Only thumbnails are kept in the chat history, and older turns replace the full photo with a note.
+- **Feedback and injuries:** when a session was too hard, or something hurts, the coach changes only the affected days from today onwards (`update_plan_sessions`, keeping done ticks). It records the injury in the profile and points to a physio or doctor for warning signs.
 
 How it works:
 

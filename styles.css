@@ -525,3 +525,20 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .pf-save { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pf-msg { font-size: 13px; color: var(--muted); }
 @media (max-width: 420px) { .pf-form fieldset { grid-template-columns: 1fr; } }
+
+/* ---------- AI Coach: photos and plan updates ---------- */
+.coach-attach { align-self: flex-end; width: 38px; height: 38px; }
+.coach-attach:disabled { opacity: .45; cursor: default; }
+.coach-photos { display: flex; gap: 8px; padding: 8px 14px 0; flex-wrap: wrap; }
+.coach-photos[hidden] { display: none; }
+.coach-photo { position: relative; }
+.coach-photo img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.coach-photo button {
+  position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0;
+  background: var(--ink); color: var(--surface); font: 700 14px/1 var(--font-ui); cursor: pointer;
+}
+.msg-thumbs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.msg-thumbs img { width: 96px; max-height: 128px; object-fit: cover; border-radius: 8px; display: block; }
+.plan-update { border-left-color: var(--park); }
+.pu-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.pu-list s { color: var(--muted); }

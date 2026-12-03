@@ -69,3 +69,24 @@ test("contextJson: optional object, size-capped, placed in the prompt as data", 
   assert.match(p, /Athlete context[\s\S]*Bintan/);
   assert.match(buildSystemPrompt(new Date("2026-12-03T01:00:00Z")), /new athlete/);
 });
+
+test("photos: embedded image data only, capped per message and per request", () => {
+  const img = (t = "jpeg") => ({ type: "image_url", image_url: { url: `data:image/${t};base64,/9j/4AAQSkZJRg==` } });
+  const ok = sanitizeMessages([{ role: "user", content: [{ type: "text", text: "My run" }, img()] }], TOOL_NAMES);
+  assert.equal(ok[0].content[1].image_url.url.slice(0, 15), "data:image/jpeg");
+  assert.throws(() => sanitizeMessages([{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/a.jpg" } }] }], TOOL_NAMES), /image data/);
+  assert.throws(() => sanitizeMessages([{ role: "user", content: [img("svg+xml")] }], TOOL_NAMES), /image data/);
+  assert.throws(() => sanitizeMessages([{ role: "user", content: [img(), img(), img(), img()] }], TOOL_NAMES), /at most 3/);
+  assert.throws(() => sanitizeMessages([
+    { role: "user", content: [img(), img(), img()] }, { role: "assistant", content: "ok" },
+    { role: "user", content: [img(), img()] },
+  ], TOOL_NAMES), /too many photos/);
+  assert.throws(() => sanitizeMessages([{ role: "user", content: [{ type: "file", file: {} }] }], TOOL_NAMES), /unsupported/);
+});
+
+test("plan-changing tools are offered", () => {
+  assert.ok(TOOL_NAMES.has("update_plan_sessions"));
+  assert.ok(TOOL_NAMES.has("set_session_done"));
+  const upd = TOOLS.find((t) => t.function.name === "update_plan_sessions").function.parameters;
+  assert.ok(upd.properties.sessions.items.properties.sport.enum.includes("rest"));
+});

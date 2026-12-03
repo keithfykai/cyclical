@@ -121,4 +121,42 @@ export const TOOLS = [
   },
 ];
 
+// Changing an existing plan: the same session shape as save_week_plan.
+const SESSION_SCHEMA = TOOLS.find((t) => t.function.name === "save_week_plan").function.parameters.properties.sessions.items;
+
+TOOLS.push(
+  {
+    type: "function",
+    function: {
+      name: "update_plan_sessions",
+      description: "Change specific days of the athlete's saved plan, e.g. after they say a session was too hard, they're tired or injured. Each session you send replaces the plan's session on that date (or adds the date). Days you don't send stay as they are, including done ticks. Use sport rest to cancel a day.",
+      parameters: {
+        type: "object",
+        properties: {
+          reason: { type: "string", description: "One sentence the athlete sees, e.g. \"Eased the week for your sore Achilles\"" },
+          sessions: { type: "array", items: SESSION_SCHEMA, minItems: 1, maxItems: 14 },
+        },
+        required: ["reason", "sessions"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "set_session_done",
+      description: "Tick (or untick) a planned session as done, e.g. when the athlete shows a photo or tells you they completed it.",
+      parameters: {
+        type: "object",
+        properties: {
+          date: { type: "string", description: "YYYY-MM-DD of the planned session" },
+          done: { type: "boolean" },
+        },
+        required: ["date", "done"],
+        additionalProperties: false,
+      },
+    },
+  },
+);
+
 export const TOOL_NAMES = new Set(TOOLS.map((t) => t.function.name));

@@ -10,6 +10,7 @@ import {
   normalizeProfile, normalizePlan, sessionActions, coachText,
   authErrorMessage, userDocData, chatDocData, parseChatDoc,
   trainingPhase, planProgress, coachContext,
+  mergePlanSessions, setSessionDone, stripImages,
 } from "../lib.js";
 
 const S = [103.8198, 1.3521];
@@ -393,4 +394,40 @@ test("planProgress and coachContext describe the plan for the coach", () => {
   assert.equal(ctx.current_plan.sessions[1].distance_km, 75);
   assert.deepEqual(coachContext(null, null, "2026-12-06"), { today: "2026-12-06", profile: null });
   assert.equal(normalizePlan({ sessions: [{ date: "2026-12-04", sport: "swim", title: "S", done: true }] }).plan.sessions[0].done, true);
+});
+
+test("mergePlanSessions replaces only the changed days and keeps done ticks", () => {
+  const plan = { title: "Base 1", focus: "f", sessions: [
+    { date: "2026-12-04", sport: "swim", title: "Swim", done: true },
+    { date: "2026-12-05", sport: "run", title: "Intervals", distance_km: 10 },
+    { date: "2026-12-06", sport: "ride", title: "Long ride", distance_km: 80 },
+  ] };
+  const { plan: next, changes } = mergePlanSessions(plan, [
+    { date: "2026-12-05", sport: "swim", title: "Easy swim instead", swim_m: 1500 },
+    { date: "2026-12-07", sport: "rest", title: "Recover" },
+  ]);
+  assert.deepEqual(next.sessions.map((x) => `${x.date}:${x.sport}`), ["2026-12-04:swim", "2026-12-05:swim", "2026-12-06:ride", "2026-12-07:rest"]);
+  assert.equal(next.sessions[0].done, true);
+  assert.equal(next.title, "Base 1");
+  assert.deepEqual(changes, [{ date: "2026-12-05", from: "Intervals", to: "Easy swim instead" }, { date: "2026-12-07", from: null, to: "Rest: Recover" }]);
+  assert.equal(plan.sessions[1].title, "Intervals"); // the original isn't changed
+});
+
+test("setSessionDone ticks the session on a date", () => {
+  const plan = { sessions: [{ date: "2026-12-04", sport: "run", title: "Run" }, { date: "2026-12-05", sport: "rest", title: "Rest" }] };
+  assert.equal(setSessionDone(plan, "2026-12-04", true).sessions[0].done, true);
+  assert.equal(setSessionDone({ sessions: [{ date: "2026-12-04", sport: "run", title: "R", done: true }] }, "2026-12-04", false).sessions[0].done, undefined);
+  assert.equal(setSessionDone(plan, "2026-12-05", true), null); // rest days can't be ticked
+  assert.equal(setSessionDone(plan, "2027-01-01", true), null);
+});
+
+test("stripImages keeps the words and notes the photos", () => {
+  const out = stripImages([
+    { role: "user", content: [{ type: "text", text: "My long run" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,AA" } }] },
+    { role: "assistant", content: "Nice run" },
+    { role: "user", content: "Thanks" },
+  ]);
+  assert.equal(out[0].content, "My long run\n[1 photo shared earlier; see the coach's reply about it]");
+  assert.equal(out[1].content, "Nice run");
+  assert.equal(out[2].content, "Thanks");
 });

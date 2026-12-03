@@ -859,3 +859,50 @@ export function parseChatDoc(data) {
     return { messages: [], view: [], session: "" };
   }
 }
+
+// ---------- AI Coach: changing a saved plan, photos in the chat ----------
+
+/**
+ * Apply the coach's changes to a saved plan: each update replaces the session on its date (or adds
+ * the date). Other days, and their done ticks, are kept. Returns { plan, changes, warnings }, where
+ * changes is [{ date, from, to }] with the old and new titles.
+ */
+export function mergePlanSessions(plan, updates) {
+  const { plan: clean, warnings } = normalizePlan({ sessions: updates });
+  const sessions = ((plan && plan.sessions) || []).map((x) => ({ ...x }));
+  const changes = [];
+  for (const u of clean.sessions) {
+    const i = sessions.findIndex((x) => x.date === u.date);
+    changes.push({ date: u.date, from: i >= 0 ? sessions[i].title : null, to: u.sport === "rest" ? `Rest: ${u.title}` : u.title });
+    if (i >= 0) sessions[i] = u; else sessions.push(u);
+  }
+  sessions.sort((a, b) => a.date.localeCompare(b.date));
+  return { plan: { ...(plan || { title: "Your training week", focus: "" }), sessions }, changes, warnings };
+}
+
+/** Tick or untick the session on a date. Returns the new plan, or null when no session is on it. */
+export function setSessionDone(plan, date, done) {
+  if (!plan || !Array.isArray(plan.sessions)) return null;
+  const i = plan.sessions.findIndex((x) => x.date === date && x.sport !== "rest");
+  if (i < 0) return null;
+  const sessions = plan.sessions.map((x, j) => {
+    if (j !== i) return x;
+    const y = { ...x };
+    if (done) y.done = true; else delete y.done;
+    return y;
+  });
+  return { ...plan, sessions };
+}
+
+/**
+ * Replace photos in past user messages with a short note, so stored and resent history stays small.
+ * The coach already described each photo in its reply.
+ */
+export function stripImages(messages) {
+  return (messages || []).map((m) => {
+    if (m.role !== "user" || !Array.isArray(m.content)) return m;
+    const text = m.content.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+    const n = m.content.filter((p) => p.type === "image_url").length;
+    return { role: "user", content: `${text}${n ? `\n[${n} photo${n > 1 ? "s" : ""} shared earlier; see the coach's reply about ${n > 1 ? "them" : "it"}]` : ""}`.trim() };
+  });
+}

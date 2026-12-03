@@ -15,7 +15,12 @@ const TOOL_LABEL = {
   get_weather_outlook: "Checking the 4-day forecast…",
   find_facilities: "Finding facilities…",
   save_week_plan: "Writing your plan…",
+  update_plan_sessions: "Updating your plan…",
+  set_session_done: "Ticking it off…",
 };
+const MAX_PHOTOS = 3;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const THUMB = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
 const RACE_LABEL = { sprint: "Sprint triathlon", olympic: "Olympic triathlon", "70.3": "IRONMAN 70.3 (half)", ironman: "IRONMAN (full)", none: "No race booked" };
 const PHASE_LABEL = { base: "Base phase", build: "Build phase", peak: "Peak phase", taper: "Taper", race_week: "Race week!", done: "Race done" };
 const EXPERIENCE_LABEL = { first_triathlon: "First triathlon", some_races: "A few races done", experienced: "Experienced" };
@@ -100,7 +105,66 @@ export function initCoach(app) {
   $("#coachForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const text = $("#coachInput").value.trim();
-    if (text && !busy) { $("#coachInput").value = ""; send(text); }
+    if ((text || photos.length) && !busy) { $("#coachInput").value = ""; send(text); }
+  });
+
+  // ---------- Photos ----------
+  // Each photo is redrawn on a canvas: that resizes it and drops its metadata (including GPS).
+  let photos = []; // [{ full, thumb }] waiting to be sent
+  function drawJpeg(img, maxSide, quality) {
+    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const g = c.getContext("2d");
+    g.fillStyle = "#ffffff"; // transparent PNGs become white, not black
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", quality);
+  }
+  async function preparePhoto(file) {
+    if (!file.type.startsWith("image/")) throw new Error(`${file.name} isn’t an image.`);
+    if (file.size > MAX_FILE_BYTES) throw new Error(`${file.name} is over 25 MB.`);
+    const src = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      let full = drawJpeg(img, 1600, 0.85);
+      if (full.length > 1_400_000) full = drawJpeg(img, 1280, 0.7); // stay under the Worker's limit
+      return { full, thumb: drawJpeg(img, 360, 0.7) };
+    } catch (err) {
+      throw new Error(err.message.includes("over 25") ? err.message : `Couldn’t read ${file.name}. Try a JPEG or PNG screenshot.`);
+    } finally {
+      URL.revokeObjectURL(src);
+    }
+  }
+  function renderPhotos() {
+    const box = $("#coachPhotos");
+    box.hidden = !photos.length;
+    box.innerHTML = photos.map((p, i) =>
+      `<span class="coach-photo"><img src="${p.thumb}" alt="Photo ${i + 1} to send">` +
+      `<button type="button" data-remove="${i}" aria-label="Remove photo ${i + 1}">×</button></span>`).join("");
+    $("#coachAttach").disabled = photos.length >= MAX_PHOTOS || !!busy;
+  }
+  $("#coachAttach").addEventListener("click", () => $("#coachFile").click());
+  $("#coachFile").addEventListener("change", async (e) => {
+    const files = [...e.target.files].slice(0, MAX_PHOTOS - photos.length);
+    e.target.value = "";
+    const errors = [];
+    for (const f of files) {
+      try { photos.push(await preparePhoto(f)); } catch (err) { errors.push(err.message); }
+    }
+    if (e.target.files && e.target.files.length > files.length) errors.push(`Up to ${MAX_PHOTOS} photos per message.`);
+    renderPhotos();
+    if (errors.length) { s.view.push({ type: "error", text: errors.join(" ") }); render(); }
+    $("#coachInput").focus();
+  });
+  $("#coachPhotos").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-remove]");
+    if (!b) return;
+    photos.splice(+b.dataset.remove, 1);
+    renderPhotos();
   });
   $("#coachInput").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#coachForm").requestSubmit(); }
@@ -116,7 +180,12 @@ export function initCoach(app) {
         `<p>Tap <b>Plan my training week</b> to start, or ask me anything.</p></div>`;
     } else {
       log.innerHTML = s.view.map((v, i) => {
-        if (v.type === "user") return `<div class="coach-msg user">${app.escapeHtml(v.text)}</div>`;
+        if (v.type === "user") {
+          const thumbs = (v.thumbs || []).filter((t) => THUMB.test(t))
+            .map((t) => `<img src="${t}" alt="Photo you shared">`).join("");
+          return `<div class="coach-msg user">${thumbs ? `<div class="msg-thumbs">${thumbs}</div>` : ""}${app.escapeHtml(v.text)}</div>`;
+        }
+        if (v.type === "plan-update") return planUpdateCard(v);
         if (v.type === "coach") return `<div class="coach-msg coach">${L.coachText(v.text)}</div>`;
         if (v.type === "error") return `<div class="coach-msg error" role="alert">${app.escapeHtml(v.text)}</div>`;
         if (v.type === "plan") return planCard(v.plan, i);
@@ -128,6 +197,19 @@ export function initCoach(app) {
     $("#coachSend").disabled = !!busy;
     $("#coachChips").hidden = !!busy;
   }
+
+  function planUpdateCard(v) {
+    const day = (d) => new Date(`${d}T00:00:00+08:00`).toLocaleDateString("en-SG", { timeZone: "Asia/Singapore", weekday: "short", day: "numeric", month: "short" });
+    const rows = (v.changes || []).map((c) =>
+      `<li><span class="pd-date">${app.escapeHtml(day(c.date))}</span> ` +
+      `${c.from ? `<s>${app.escapeHtml(c.from)}</s> → ` : ""}<b>${app.escapeHtml(c.to)}</b></li>`).join("");
+    return `<div class="plan-card plan-update"><div class="plan-head"><strong>📝 Plan updated</strong>` +
+      `${v.reason ? `<span>${app.escapeHtml(v.reason)}</span>` : ""}</div><ul class="pu-list">${rows}</ul>` +
+      `<button type="button" class="secondary small-btn" data-goto="profile">See my plan</button></div>`;
+  }
+  $("#coachLog").addEventListener("click", (e) => {
+    if (e.target.closest("button[data-goto=profile]")) setTab("profile");
+  });
 
   // `source` is the chat view index the plan came from, or "current" for the saved plan, which
   // also gets Done checkboxes.
@@ -318,9 +400,20 @@ export function initCoach(app) {
       save(); render();
       return;
     }
+    // Older photos become short notes; only this message's photos are sent in full.
+    s.messages = L.stripImages(s.messages);
     const snapshot = s.messages.length;
-    s.messages.push({ role: "user", content: text });
-    s.view.push({ type: "user", text });
+    const sending = photos;
+    photos = [];
+    renderPhotos();
+    const words = text || (sending.length ? "Here’s my activity. How did it go?" : "");
+    s.messages.push({
+      role: "user",
+      content: sending.length
+        ? [{ type: "text", text: words }, ...sending.map((p) => ({ type: "image_url", image_url: { url: p.full } }))]
+        : words,
+    });
+    s.view.push({ type: "user", text: words, ...(sending.length ? { thumbs: sending.map((p) => p.thumb) } : {}) });
     setBusy("Thinking…");
     render();
     try {
@@ -345,8 +438,11 @@ export function initCoach(app) {
       s.messages.length = snapshot; // drop the half-finished turn so the conversation stays valid
       s.view.push({ type: "error", text: `${err.message} Your message wasn't answered; try again.` });
       $("#coachInput").value = text;
+      if (sending.length && !photos.length) { photos = sending; } // give the photos back to retry
     }
+    s.messages = L.stripImages(s.messages); // keep stored history small
     busy = false;
+    renderPhotos();
     save();
     render();
   }
@@ -374,6 +470,23 @@ export function initCoach(app) {
         save();
         render();
         return { ok: true, shown_to_athlete: true, sessions: plan.sessions.length, warnings };
+      }
+      case "update_plan_sessions": {
+        if (!s.plan) return { ok: false, error: "There's no saved plan yet. Write one with save_week_plan." };
+        const { plan, changes, warnings } = L.mergePlanSessions(s.plan, args.sessions);
+        if (!changes.length) return { ok: false, error: "No valid sessions to change. Each needs a date (YYYY-MM-DD) and a sport.", warnings };
+        s.plan = plan;
+        s.view.push({ type: "plan-update", reason: String(args.reason || "").slice(0, 200), changes });
+        save();
+        render();
+        return { ok: true, shown_to_athlete: true, changes, warnings };
+      }
+      case "set_session_done": {
+        const next = L.setSessionDone(s.plan, args.date, args.done === true);
+        if (!next) return { ok: false, error: `No training session on ${args.date} in the saved plan.` };
+        s.plan = next;
+        save();
+        return { ok: true, date: args.date, done: args.done === true, progress: L.planProgress(s.plan) };
       }
       default:
         return { error: `Unknown tool ${name}` };
