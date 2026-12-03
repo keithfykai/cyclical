@@ -79,6 +79,18 @@ export function sanitizeMessages(raw, toolNames) {
   return out;
 }
 
+/**
+ * The athlete context the browser sends with each request (saved profile, race countdown, current
+ * plan), as compact JSON for the system prompt. Returns "" when missing; throws when too large.
+ */
+export function contextJson(raw, maxChars = 16_000) {
+  if (raw == null) return "";
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("context must be an object");
+  const text = JSON.stringify(raw);
+  if (text.length > maxChars) throw new Error("context is too long");
+  return text;
+}
+
 /** The assistant message to hand back to the browser: only the fields it uses. */
 export function pickReply(message) {
   const m = message || {};

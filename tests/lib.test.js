@@ -9,6 +9,7 @@ import {
   rainLevel, rainNear, strikesNear, floodTexts, bailOuts,
   normalizeProfile, normalizePlan, sessionActions, coachText,
   authErrorMessage, userDocData, chatDocData, parseChatDoc,
+  trainingPhase, planProgress, coachContext,
 } from "../lib.js";
 
 const S = [103.8198, 1.3521];
@@ -349,4 +350,47 @@ test("chatDocData trims old turns to fit and parseChatDoc reads it back", () => 
   assert.ok(back.messages.length < messages.length && back.messages.length > 0);
   assert.equal(back.session, "s1");
   assert.deepEqual(parseChatDoc("not json"), { messages: [], view: [], session: "" });
+});
+
+test("normalizeProfile: new athlete fields, paces as m:ss, empty strings clear", () => {
+  const p = normalizeProfile({}, {
+    name: "  Keith ", race_name: "IRONMAN 70.3 Bintan", goal: "Sub 6 hours", experience: "some_races",
+    ftp_w: 230, run_threshold_pace: "4:55", swim_css_per_100m: "1:52", max_hr: 300, indoor_trainer: true, injuries: "Left Achilles",
+  });
+  assert.equal(p.name, "Keith");
+  assert.equal(p.run_threshold_pace, "4:55");
+  assert.equal(p.swim_css_per_100m, "1:52");
+  assert.equal(p.max_hr, 230);
+  assert.equal(p.indoor_trainer, true);
+  assert.equal(normalizeProfile(p, { run_threshold_pace: "fast" }).run_threshold_pace, "4:55"); // bad input is ignored
+  const cleared = normalizeProfile(p, { injuries: "", ftp_w: "", long_days: [] });
+  assert.equal(cleared.injuries, undefined);
+  assert.equal(cleared.ftp_w, undefined);
+  assert.equal(cleared.name, "Keith");
+});
+
+test("trainingPhase: weeks to go and phase", () => {
+  assert.deepEqual(trainingPhase("2027-06-14", "2026-12-03"), { days: 193, weeks: 27, phase: "base" });
+  assert.equal(trainingPhase("2027-06-14", "2027-04-01").phase, "build");
+  assert.equal(trainingPhase("2027-06-14", "2027-05-10").phase, "peak");
+  assert.equal(trainingPhase("2027-06-14", "2027-06-02").phase, "taper");
+  assert.equal(trainingPhase("2027-06-14", "2027-06-10").phase, "race_week");
+  assert.equal(trainingPhase("2027-06-14", "2027-06-20").phase, "done");
+  assert.equal(trainingPhase(undefined, "2027-06-20"), null);
+});
+
+test("planProgress and coachContext describe the plan for the coach", () => {
+  const plan = { title: "Base 1", sessions: [
+    { date: "2026-12-04", sport: "swim", title: "Swim", done: true },
+    { date: "2026-12-05", sport: "ride", title: "Long ride", distance_km: 75 },
+    { date: "2026-12-06", sport: "rest", title: "Rest" },
+    { date: "2026-12-07", sport: "run", title: "Run", distance_km: 8 },
+  ] };
+  assert.deepEqual(planProgress(plan), { done: 1, total: 3 });
+  const ctx = coachContext({ race_date: "2027-06-14", race_type: "70.3" }, plan, "2026-12-06");
+  assert.equal(ctx.race_countdown.phase, "base");
+  assert.deepEqual(ctx.current_plan.sessions.map((x) => x.status), ["done", "not done", "today", "upcoming"]);
+  assert.equal(ctx.current_plan.sessions[1].distance_km, 75);
+  assert.deepEqual(coachContext(null, null, "2026-12-06"), { today: "2026-12-06", profile: null });
+  assert.equal(normalizePlan({ sessions: [{ date: "2026-12-04", sport: "swim", title: "S", done: true }] }).plan.sessions[0].done, true);
 });

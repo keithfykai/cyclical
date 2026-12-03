@@ -219,14 +219,21 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
-    <div class="coach-log" id="coachLog" role="log" aria-live="polite"></div>
-    <div class="coach-chips" id="coachChips"></div>
-    <form class="coach-form" id="coachForm">
-      <label for="coachInput" class="sr-only">Message the coach</label>
-      <textarea id="coachInput" rows="2" placeholder="Ask your coach…" maxlength="2000"></textarea>
-      <button type="submit" class="primary" id="coachSend">Send</button>
-    </form>
-    <p class="coach-note">AI suggestions, not medical advice. Messages go to an AI model provider; don’t share private details.</p>
+    <div class="coach-tabs" role="tablist" aria-label="AI Coach">
+      <button type="button" role="tab" id="coachTabChat" aria-selected="true" aria-controls="coachChatView">Chat</button>
+      <button type="button" role="tab" id="coachTabProfile" aria-selected="false" aria-controls="coachProfileView">My profile</button>
+    </div>
+    <div class="coach-view" id="coachChatView" role="tabpanel" aria-labelledby="coachTabChat">
+      <div class="coach-log" id="coachLog" role="log" aria-live="polite"></div>
+      <div class="coach-chips" id="coachChips"></div>
+      <form class="coach-form" id="coachForm">
+        <label for="coachInput" class="sr-only">Message the coach</label>
+        <textarea id="coachInput" rows="2" placeholder="Ask your coach…" maxlength="2000"></textarea>
+        <button type="submit" class="primary" id="coachSend">Send</button>
+      </form>
+      <p class="coach-note">AI suggestions, not medical advice. Messages go to an AI model provider; don’t share private details.</p>
+    </div>
+    <div class="coach-view coach-profile" id="coachProfileView" role="tabpanel" aria-labelledby="coachTabProfile" hidden></div>
   </section>
   <button type="button" class="map-fab" id="gymBtn" aria-expanded="false" aria-controls="gymPanel" title="ActiveSG gyms" aria-label="Show ActiveSG gyms">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>

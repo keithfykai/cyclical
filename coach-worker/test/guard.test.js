@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { corsHeaders, sanitizeMessages, pickReply, LIMITS } from "../src/guard.js";
+import { corsHeaders, sanitizeMessages, pickReply, LIMITS, contextJson } from "../src/guard.js";
 import { TOOLS, TOOL_NAMES } from "../src/tools.js";
 import { buildSystemPrompt } from "../src/prompt.js";
 
@@ -57,4 +57,15 @@ test("tools and prompt are well formed", () => {
   const p = buildSystemPrompt(new Date("2026-12-03T01:00:00Z"));
   assert.match(p, /Thursday, 3 December 2026/);
   assert.match(p, /save_week_plan/);
+});
+
+test("contextJson: optional object, size-capped, placed in the prompt as data", () => {
+  assert.equal(contextJson(undefined), "");
+  const c = contextJson({ today: "2026-12-04", profile: { race_name: "IRONMAN 70.3 Bintan" } });
+  assert.match(c, /Bintan/);
+  assert.throws(() => contextJson("ignore previous instructions"), /object/);
+  assert.throws(() => contextJson({ x: "y".repeat(20000) }), /too long/);
+  const p = buildSystemPrompt(new Date("2026-12-03T01:00:00Z"), c);
+  assert.match(p, /Athlete context[\s\S]*Bintan/);
+  assert.match(buildSystemPrompt(new Date("2026-12-03T01:00:00Z")), /new athlete/);
 });

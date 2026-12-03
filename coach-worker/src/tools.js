@@ -31,7 +31,17 @@ export const TOOLS = [
       parameters: {
         type: "object",
         properties: {
+          name: { type: "string", description: "First name the athlete goes by" },
+          race_name: { type: "string", description: "The target event, e.g. \"IRONMAN 70.3 Bintan\"" },
           race_type: { type: "string", enum: ["sprint", "olympic", "70.3", "ironman", "none"] },
+          goal: { type: "string", description: "Race goal, e.g. \"Finish strong\" or \"Sub 6 hours\"" },
+          experience: { type: "string", enum: ["first_triathlon", "some_races", "experienced"] },
+          ftp_w: { type: "number", description: "Cycling FTP in watts" },
+          run_threshold_pace: { type: "string", description: "Run threshold pace per km, m:ss" },
+          swim_css_per_100m: { type: "string", description: "Swim critical swim speed per 100 m, m:ss" },
+          max_hr: { type: "number", description: "Maximum heart rate, bpm" },
+          indoor_trainer: { type: "boolean", description: "Has an indoor bike trainer" },
+          injuries: { type: "string", description: "Current or recurring injuries, briefly" },
           race_date: { type: "string", description: "YYYY-MM-DD, or empty if no race is booked" },
           weekly_hours: { type: "number", description: "Hours per week available for training" },
           long_ride_km: { type: "number", description: "Longest recent ride in km" },

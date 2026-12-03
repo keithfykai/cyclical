@@ -616,23 +616,94 @@ const dayName = (s) => {
 };
 
 /** Merge an update from the coach into a saved athlete profile, keeping only known, sane fields. */
+export const RACE_TYPES = ["sprint", "olympic", "70.3", "ironman", "none"];
+export const SWIM_LEVELS = ["beginner", "intermediate", "strong"];
+export const EXPERIENCE = ["first_triathlon", "some_races", "experienced"];
+export const WEEKDAYS = DAYS;
+
+/** "m:ss" for a pace between lo and hi minutes, or undefined. */
+const paceText = (v, lo, hi) => {
+  const s = String(v ?? "").trim();
+  const m = s.match(/^(\d{1,2}):([0-5]\d)$/);
+  const n = m ? +m[1] + +m[2] / 60 : NaN;
+  return n >= lo && n <= hi ? `${+m[1]}:${m[2]}` : undefined;
+};
+
+/**
+ * Merge an update (from the coach or the profile form) into a saved athlete profile, keeping only
+ * known, sane fields. An empty string or null for a field clears it.
+ */
 export function normalizeProfile(saved, update) {
   const out = { ...(saved || {}) };
   const u = update || {};
-  const set = (k, v) => { if (v !== undefined) out[k] = v; };
-  if (["sprint", "olympic", "70.3", "ironman", "none"].includes(u.race_type)) out.race_type = u.race_type;
-  if (u.race_date === "") delete out.race_date; else set("race_date", isoDate(u.race_date));
+  const set = (k, v) => {
+    if (u[k] === "" || u[k] === null) delete out[k];
+    else if (v !== undefined) out[k] = v;
+  };
+  const oneOf = (k, list) => set(k, list.includes(u[k]) ? u[k] : undefined);
+  set("name", cut(u.name, 60) || undefined);
+  set("race_name", cut(u.race_name, 80) || undefined);
+  oneOf("race_type", RACE_TYPES);
+  set("race_date", isoDate(u.race_date));
+  set("goal", cut(u.goal, 120) || undefined);
+  oneOf("experience", EXPERIENCE);
   set("weekly_hours", clampNum(u.weekly_hours, 1, 40));
   set("long_ride_km", clampNum(u.long_ride_km, 0, 400));
   set("long_run_km", clampNum(u.long_run_km, 0, 60));
-  if (["beginner", "intermediate", "strong"].includes(u.swim_level)) out.swim_level = u.swim_level;
+  oneOf("swim_level", SWIM_LEVELS);
   set("rest_day", dayName(u.rest_day));
   if (Array.isArray(u.long_days)) {
     const days = [...new Set(u.long_days.map(dayName).filter(Boolean))];
-    if (days.length) out.long_days = days;
+    if (days.length) out.long_days = days; else delete out.long_days;
   }
-  set("notes", cut(u.notes, 400));
+  set("ftp_w", clampNum(u.ftp_w, 50, 600));
+  set("run_threshold_pace", paceText(u.run_threshold_pace, 2.5, 12));
+  set("swim_css_per_100m", paceText(u.swim_css_per_100m, 0.75, 5));
+  set("max_hr", clampNum(u.max_hr, 120, 230));
+  if (typeof u.indoor_trainer === "boolean") out.indoor_trainer = u.indoor_trainer;
+  set("injuries", cut(u.injuries, 300) || undefined);
+  set("notes", cut(u.notes, 400) || undefined);
   return out;
+}
+
+/** Weeks to race day and the training phase: base, build, peak, taper, race_week or done. */
+export function trainingPhase(raceDate, today) {
+  if (!isoDate(raceDate) || !isoDate(today)) return null;
+  const days = Math.round((Date.parse(raceDate) - Date.parse(today)) / 86400000);
+  if (days < 0) return { days, weeks: 0, phase: "done" };
+  const weeks = Math.floor(days / 7);
+  const phase = days < 7 ? "race_week" : weeks < 2 ? "taper" : weeks < 8 ? "peak" : weeks < 16 ? "build" : "base";
+  return { days, weeks, phase };
+}
+
+/** How much of a plan is done: { done, total } over sessions that aren't rest days. */
+export function planProgress(plan) {
+  const work = ((plan && plan.sessions) || []).filter((x) => x.sport !== "rest");
+  return { done: work.filter((x) => x.done).length, total: work.length };
+}
+
+/**
+ * What the coach is told at the start of every request: the saved profile, the race countdown and
+ * the current plan with which sessions are done (past, unticked sessions count as not done).
+ */
+export function coachContext(profile, plan, today) {
+  const p = profile && Object.keys(profile).length ? profile : null;
+  const ctx = { today, profile: p };
+  const ph = p && trainingPhase(p.race_date, today);
+  if (ph) ctx.race_countdown = ph;
+  if (plan && Array.isArray(plan.sessions) && plan.sessions.length) {
+    ctx.current_plan = {
+      title: plan.title,
+      focus: plan.focus || "",
+      sessions: plan.sessions.map((x) => {
+        const status = x.done ? "done" : x.date < today ? "not done" : x.date === today ? "today" : "upcoming";
+        const keep = { date: x.date, sport: x.sport, title: x.title, status };
+        for (const k of ["distance_km", "ride_km", "run_km", "swim_m", "elevation_m", "duration_min", "intensity"]) if (x[k] !== undefined) keep[k] = x[k];
+        return keep;
+      }),
+    };
+  }
+  return ctx;
 }
 
 export const PLAN_SPORTS = ["ride", "run", "swim", "brick", "strength", "rest"];
@@ -654,6 +725,7 @@ export function normalizePlan(raw) {
     opt("intensity", cut(s.intensity, 20));
     if (s.sport !== "rest" && +s.duration_min > 0) opt("duration_min", clampNum(s.duration_min, 5, 600));
     opt("details", cut(s.details, 600));
+    if (s.done === true) out.done = true;
     const km = (v, [lo, hi], what) => {
       const n = clampNum(v, lo, hi);
       if (n !== undefined && n !== +v) warnings.push(`${what} on ${s.date} changed from ${v} to ${n} km to fit the route builder.`);
