@@ -1,0 +1,15 @@
+# Never upload secrets or the Worker when deploying from this folder with the Vercel CLI.
+.dev.vars
+.env
+**/.dev.vars
+**/.env
+coach-worker/
+.wrangler/
+config.js
+dist/
+node_modules/
+.firebase/
+*.log
+.env.local
+.env.*
+.vercel/

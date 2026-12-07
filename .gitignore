@@ -1,0 +1,15 @@
+.DS_Store
+node_modules/
+*.local.js
+config.js
+.wrangler/
+.dev.vars
+.env
+dist/
+.vercel/
+.vercel
+.env*
+!.env.example
+*-debug.log
+*.log
+.firebase/

@@ -1,0 +1,63 @@
+rules_version = '2';
+
+// Cyclical: each signed-in athlete can read and write only their own data.
+//   users/{uid}             { profile: map, plan: map|null, home: map|null, updatedAt }
+//   users/{uid}/coach/chat  { data: string (JSON, at most 900,000 characters), updatedAt }
+//   users/{uid}.telegram    { chat_id, username, linkedAt }  set only by the coach Worker (service
+//                           account, which bypasses these rules); browsers may keep or remove it
+//   users/{uid}/telegram/link  { code, expiresAt (at most 15 minutes ahead), updatedAt }
+//   telegramChats/{chat_id}    { uid, linkedAt }  the Worker's chat → account index; no browser access
+// Everything else is closed.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) { return request.auth != null && request.auth.uid == uid; }
+    function stampedNow() { return request.resource.data.updatedAt == request.time; }
+    // Only the server links a Telegram chat. A browser write may carry the field over unchanged
+    // (a merge) or drop it (unlink), never add or change it.
+    function telegramUnchangedOrRemoved() {
+      return !('telegram' in request.resource.data)
+        || (resource != null && 'telegram' in resource.data
+            && request.resource.data.telegram == resource.data.telegram);
+    }
+
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['profile', 'plan', 'home', 'updatedAt', 'telegram'])
+        && telegramUnchangedOrRemoved()
+        && request.resource.data.profile is map
+        && (request.resource.data.plan == null || request.resource.data.plan is map)
+        && (request.resource.data.home == null
+            || (request.resource.data.home is map
+                && request.resource.data.home.keys().hasOnly(['p', 'label'])
+                && request.resource.data.home.p is list
+                && request.resource.data.home.p.size() == 2
+                && request.resource.data.home.label is string
+                && request.resource.data.home.label.size() <= 200))
+        && stampedNow();
+
+      match /coach/{docId} {
+        allow read, delete: if isOwner(uid) && docId == 'chat';
+        allow create, update: if isOwner(uid) && docId == 'chat'
+          && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 900000
+          && stampedNow();
+      }
+
+      // One-time code for linking Telegram: the bot checks it, then deletes it.
+      match /telegram/{docId} {
+        allow read, delete: if isOwner(uid) && docId == 'link';
+        allow create, update: if isOwner(uid) && docId == 'link'
+          && request.resource.data.keys().hasOnly(['code', 'expiresAt', 'updatedAt'])
+          && request.resource.data.code is string
+          && request.resource.data.code.matches('^[A-Za-z0-9_-]{16,40}$')
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time
+          && request.resource.data.expiresAt <= request.time + duration.value(15, 'm')
+          && stampedNow();
+      }
+    }
+  }
+}

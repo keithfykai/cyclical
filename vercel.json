@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci",
+  "buildCommand": "BASE_PATH=/ VITE_MAPBOX_TOKEN=${VITE_MAPBOX_TOKEN:-$MAPBOX_TOKEN} VITE_COACH_URL=${VITE_COACH_URL:-$COACH_URL} VITE_TELEGRAM_BOT=${VITE_TELEGRAM_BOT:-$TELEGRAM_BOT} VITE_DATAGOV_API_KEY=${VITE_DATAGOV_API_KEY:-$DATAGOV_API_KEY} npm run build",
+  "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/data/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    }
+  ]
+}

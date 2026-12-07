@@ -1,0 +1,54 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # 24: the root lib.js shim (imported by the Worker tests) loads TypeScript natively.
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Unit tests (vitest) and the coach Worker's tests, as the old scripts/build.mjs ran them.
+      - run: npm test
+      # Vite inlines VITE_* variables into the bundle. The Mapbox token reaches visitors' browsers
+      # (every web map's does), so it must be a public pk. token restricted to the site's URLs.
+      - name: Build
+        env:
+          VITE_MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
+          # The deployed coach Worker's /chat URL, a repository variable (not a secret). Optional.
+          VITE_COACH_URL: ${{ vars.COACH_URL }}
+          # The coach's Telegram bot username (no @), a repository variable. Optional.
+          VITE_TELEGRAM_BOT: ${{ vars.TELEGRAM_BOT }}
+          # Optional data.gov.sg key and Garmin proxy URL, repository variables.
+          VITE_DATAGOV_API_KEY: ${{ vars.DATAGOV_API_KEY }}
+          VITE_GARMIN_PROXY_URL: ${{ vars.GARMIN_PROXY_URL }}
+        run: |
+          if [ -z "$VITE_MAPBOX_TOKEN" ]; then echo "MAPBOX_TOKEN is not set. Add it as a repository secret."; exit 1; fi
+          case "$VITE_MAPBOX_TOKEN" in pk.*) ;; *) echo "MAPBOX_TOKEN must be a public (pk.) Mapbox token: it is sent to every visitor's browser."; exit 1;; esac
+          npm run build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4

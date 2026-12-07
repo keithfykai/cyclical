@@ -1,0 +1,4 @@
+/* Rebuild-only glue (not in the original styles.css). The original body is a two-column grid of
+   <aside class="panel"> and <main class="map-wrap">; React mounts them inside #root, and layout
+   slots are wrapper divs, so both are made layout-transparent. */
+#root, .slot { display: contents; }
