@@ -660,3 +660,5 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
   .top-menu .account-btn.signed-in::after { content: "Account"; font: 600 14px var(--font-ui); }
   .top-menu .account-btn.signed-in .avatar, .top-menu .account-btn.signed-in img { width: 22px; height: 22px; flex: none; }
 }
+.pf-head span { margin-left: auto; }
+.pf-head .pf-clear { font-size: 12.5px; flex: none; }

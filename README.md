@@ -134,6 +134,7 @@ In the AI Coach's **My profile**:
   - **Time-crunched:** after Chris Carmichael.
   - **Norwegian threshold:** after Olav Aleksander Bu's coaching, scaled for age-groupers.
 - **Find your race:** searches upcoming races from the coach Worker's `/races` list, refreshed daily. It covers Triathlon Singapore's calendar plus a hand-curated list (`coach-worker/src/races-curated.json`) of running, cycling and swim events checked on their official pages. A sport filter (All, Triathlon, Running, Cycling, Swim) narrows it. Picking a race fills in its name, date, race type and distance (when clear), location and website; you can also type any race by hand.
+- **Clear plan:** the Training plan section in My profile has a **Clear plan** button (with a confirmation). It removes the saved plan from this browser and your account; the Today card and calendar stop using it, and plans already shown in the chat stay there as a record.
 - **Race types:** Triathlon (sprint, olympic, 70.3, IRONMAN), Running (5K, 10K, half marathon, marathon, ultra), Cycling event and Open-water swim, with a race distance for ultras, cycling and swim events. The coach plans around the race's sport.
 
 ## Ride preferences and light/dark mode

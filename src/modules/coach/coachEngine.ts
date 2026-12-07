@@ -235,6 +235,16 @@ export class CoachEngine {
     this.save();
     this.bump(); // tell every subscriber (the home page's Today card and calendar), not just the open tab
   }
+  /**
+   * Remove the saved training plan (My profile's "Clear plan"). Plans already shown in the chat
+   * history stay there as a record; the home page, calendar and coach no longer use them.
+   */
+  clearPlan(): void {
+    if (!this.s.plan) return;
+    this.s.plan = null;
+    this.save();
+    this.bump(); // the Today card and calendar update at once
+  }
   /** "Ask the coach for a plan" on the profile tab. */
   ask(text: string): void {
     if (this.busy) return;

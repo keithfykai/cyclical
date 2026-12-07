@@ -49,7 +49,18 @@ export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: b
 
           {s.plan && pr ? (
             <section className="pf-section">
-              <div className="pf-head"><h3>Training plan</h3><span>{pr.done} of {pr.total} sessions done</span></div>
+              <div className="pf-head">
+                <h3>Training plan</h3>
+                <span>{pr.done} of {pr.total} sessions done</span>
+                <button
+                  type="button" className="link-btn pf-clear"
+                  onClick={() => {
+                    if (window.confirm(`Clear "${s.plan?.title || "your training plan"}"? The coach, Today card and calendar will stop using it. You can ask the coach for a new plan any time.`)) engine.clearPlan();
+                  }}
+                >
+                  Clear plan
+                </button>
+              </div>
               <div className="pf-bar" role="progressbar" aria-valuemin={0} aria-valuemax={pr.total} aria-valuenow={pr.done} aria-label="Sessions done"><i style={{ width: `${pct}%` }} /></div>
               <PlanCard engine={engine} plan={s.plan} source="current" />
             </section>

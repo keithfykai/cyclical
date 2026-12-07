@@ -82,3 +82,22 @@ describe("coach agent loop", () => {
     expect(await e.runTool("get_live_route_status", {})).toEqual({ active: false, note: "Live sessions aren't available here." });
   });
 });
+
+describe("clearPlan", () => {
+  it("removes the saved plan, saves it to the account and notifies subscribers", () => {
+    const changed = vi.fn();
+    registerService("account", { changed, open() {} } as AccountService);
+    const e = new CoachEngine(URL);
+    e.s.plan = { title: "Base week", sessions: [{ date: "2026-12-07", sport: "run", title: "Easy run" }] };
+    const seen = vi.fn();
+    e.subscribe(seen);
+    e.clearPlan();
+    expect(e.s.plan).toBeNull();
+    expect(changed).toHaveBeenCalledWith("coach");
+    expect(seen).toHaveBeenCalled();
+    // Nothing to clear: no save, no notification.
+    changed.mockClear();
+    e.clearPlan();
+    expect(changed).not.toHaveBeenCalled();
+  });
+});
