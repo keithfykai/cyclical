@@ -163,10 +163,21 @@ describe("older Worker detection", () => {
     await expect(fetchKeyStatus()).rejects.toMatchObject({ code: "server" });
   });
 
-  it("a CORS failure on /garmin-key while /garmin still answers is outdated", async () => {
+  it("a CORS failure on /garmin-key while /races still answers is outdated (the original Worker)", async () => {
+    // The Worker from before the Garmin proxy: /garmin-key and /garmin are plain 404s without CORS
+    // headers (network errors in a browser), but /races answers with CORS.
     stubFetch((url) => {
-      if (url === KEY_URL) throw new TypeError("Failed to fetch");
-      return new Response("Not found", { status: 404 });
+      if (url === "https://coach.test/races") return json({ races: [] });
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(fetchKeyStatus()).rejects.toMatchObject({ code: "outdated" });
+    expect(calls[calls.length - 1]).toMatchObject({ url: "https://coach.test/races", auth: null });
+  });
+
+  it("a CORS failure on /garmin-key while only /garmin answers is outdated", async () => {
+    stubFetch((url) => {
+      if (url === "https://coach.test/garmin") return new Response("Not found", { status: 404 });
+      throw new TypeError("Failed to fetch");
     });
     await expect(fetchKeyStatus()).rejects.toMatchObject({ code: "outdated" });
     expect(calls[calls.length - 1]).toMatchObject({ url: "https://coach.test/garmin", auth: null });

@@ -133,16 +133,20 @@ export async function readJsonObject(resp: Response): Promise<Record<string, unk
 /**
  * An older Worker has no /garmin-key route. Its plain 404 carries no CORS headers, so a browser
  * sees a network error instead. Tell that apart from being offline by checking whether the same
- * Worker answers a cheap request that does carry CORS headers (bare /garmin, a local 404 with no
- * upstream call and no credentials).
+ * Worker answers a cheap request that does carry CORS headers and no credentials: /races (every
+ * coach Worker version has it, including those from before the Garmin proxy), then bare /garmin.
  */
 async function workerReachable(keyUrl: string): Promise<boolean> {
-  try {
-    await fetch(`${new URL(keyUrl).origin}/garmin`, { method: "GET" });
-    return true;
-  } catch {
-    return false;
+  const origin = new URL(keyUrl).origin;
+  for (const path of ["/races", "/garmin"]) {
+    try {
+      await fetch(`${origin}${path}`, { method: "GET" });
+      return true;
+    } catch {
+      // try the next one
+    }
   }
+  return false;
 }
 
 const outdated = () => new GarminAuthError(OUTDATED_MESSAGE, 404, "outdated");
