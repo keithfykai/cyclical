@@ -259,3 +259,11 @@ describe("detailCandidates (which activities get splits + a GPS track)", () => {
     expect(detailCandidates(many, new Set(), NOW)).toHaveLength(20);
   });
 });
+
+describe("trimCurves", () => {
+  it("keeps Body Battery curves for the latest 3 days only", async () => {
+    const { trimCurves } = await import("./garminSync.ts");
+    const days = Array.from({ length: 5 }, (_, i) => ({ date: `2026-12-0${i + 1}`, bodyBatteryCurve: [[i, 50]] as [number, number][] }));
+    expect(trimCurves(days).map((d) => !!d.bodyBatteryCurve)).toEqual([false, false, true, true, true]);
+  });
+});

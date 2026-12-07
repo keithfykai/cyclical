@@ -14,7 +14,6 @@ import {
 } from "../../app/store.ts";
 import type { LiveData, LiveService } from "../../app/types.ts";
 import { CFG } from "../../config.ts";
-import { LiveHeartRateSlot } from "../training/LiveHeartRate.tsx";
 import { LiveController } from "./controller.ts";
 import type { LiveDeps, Obstacle } from "./controller.ts";
 import { loadIncidents } from "./incidents.ts";
@@ -228,7 +227,6 @@ export function LiveSession() {
             </div>
           )}
         </div>
-        <LiveHeartRateSlot />
       </div>
     </InSlot>
   );

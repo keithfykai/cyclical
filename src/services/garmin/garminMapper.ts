@@ -140,20 +140,34 @@ export function mapSleep(res: unknown): WellnessPart[] {
     const date = dateOf(raw) ?? dateOf(o);
     const secs = num(o?.sleepTimeSeconds, o?.totalSleepSeconds);
     const score = num(o?.sleepScores?.overall?.value, o?.overallSleepScore?.value, o?.sleepScore);
-    return date && (secs != null || score != null) ? [compact({ date, sleepSeconds: secs, sleepScore: score })] : [];
+    return date && (secs != null || score != null)
+      ? [compact({
+          date, sleepSeconds: secs, sleepScore: score,
+          deepSleepSeconds: num(o?.deepSleepSeconds, o?.deepSleepDuration),
+          lightSleepSeconds: num(o?.lightSleepSeconds, o?.lightSleepDuration),
+          remSleepSeconds: num(o?.remSleepSeconds, o?.remSleepDuration),
+          awakeSleepSeconds: num(o?.awakeSleepSeconds, o?.awakeDuration),
+        })]
+      : [];
   });
 }
 
 export function mapBodyBattery(res: unknown): WellnessPart[] {
   return asArray(res, "data").flatMap((o) => {
     const date = dateOf(o);
-    const values: number[] = Array.isArray(o?.bodyBatteryValuesArray)
-      ? o.bodyBatteryValuesArray.map((p: any) => (Array.isArray(p) && p[1] != null ? Number(p[1]) : NaN)).filter(Number.isFinite)
+    // Entries look like [timestamp, level] (sometimes with more columns).
+    const pairs: [number, number][] = Array.isArray(o?.bodyBatteryValuesArray)
+      ? o.bodyBatteryValuesArray
+          .map((p: any) => (Array.isArray(p) ? [Number(p[0]), p[1] == null ? NaN : Number(p[1])] : [NaN, NaN]))
+          .filter((p: number[]) => Number.isFinite(p[1]))
       : [];
+    const values = pairs.map((p) => p[1]);
+    // The curve needs real timestamps (unix ms).
+    const curve = pairs.filter((p) => Number.isFinite(p[0]) && p[0] > 1e11).sort((a, b) => a[0] - b[0]);
     const high = num(o?.bodyBatteryHighestValue, values.length ? Math.max(...values) : undefined);
     const low = num(o?.bodyBatteryLowestValue, values.length ? Math.min(...values) : undefined);
     return date && (high != null || o?.charged != null)
-      ? [compact({ date, bodyBatteryHigh: high, bodyBatteryLow: low, bodyBatteryCharged: num(o?.charged) })]
+      ? [compact({ date, bodyBatteryHigh: high, bodyBatteryLow: low, bodyBatteryCharged: num(o?.charged), bodyBatteryCurve: curve.length > 1 ? curve : undefined })]
       : [];
   });
 }
@@ -167,10 +181,45 @@ export function mapDailySummaries(res: unknown): WellnessPart[] {
           restingHeartRate: num(o?.restingHeartRate, o?.restingHeartRateValue),
           avgStress: num(o?.averageStressLevel, o?.avgStressLevel),
           steps: num(o?.totalSteps, o?.steps),
+          stepGoal: num(o?.dailyStepGoal, o?.stepGoal),
+          moderateIntensityMinutes: num(o?.moderateIntensityMinutes),
+          vigorousIntensityMinutes: num(o?.vigorousIntensityMinutes),
           bodyBatteryHigh: num(o?.bodyBatteryHighestValue),
           bodyBatteryLow: num(o?.bodyBatteryLowestValue),
+          stressRestSeconds: num(o?.restStressDuration),
+          stressLowSeconds: num(o?.lowStressDuration),
+          stressMediumSeconds: num(o?.mediumStressDuration),
+          stressHighSeconds: num(o?.highStressDuration),
         })]
       : [];
+  });
+}
+
+/** /usersummary-service/stats/stress/daily/{s}/{e}: average stress and time at each level. */
+export function mapDailyStress(res: unknown): WellnessPart[] {
+  return asArray(res, "values", "data").flatMap((raw) => {
+    const o = raw?.values ?? raw;
+    const date = dateOf(raw) ?? dateOf(o);
+    const avg = num(o?.overallStressLevel, o?.averageStressLevel, o?.avgStressLevel, o?.stressLevel);
+    return date && avg != null && avg >= 0
+      ? [compact({
+          date, avgStress: avg,
+          stressRestSeconds: num(o?.restStressDuration),
+          stressLowSeconds: num(o?.lowStressDuration),
+          stressMediumSeconds: num(o?.mediumStressDuration),
+          stressHighSeconds: num(o?.highStressDuration),
+        })]
+      : [];
+  });
+}
+
+/** /usersummary-service/stats/steps/daily/{s}/{e}: steps and the day's goal. */
+export function mapDailySteps(res: unknown): WellnessPart[] {
+  return asArray(res, "values", "data").flatMap((raw) => {
+    const o = raw?.values ?? raw;
+    const date = dateOf(raw) ?? dateOf(o);
+    const steps = num(o?.totalSteps, o?.steps);
+    return date && steps != null ? [compact({ date, steps, stepGoal: num(o?.stepGoal, o?.dailyStepGoal) })] : [];
   });
 }
 

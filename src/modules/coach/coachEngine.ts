@@ -230,6 +230,7 @@ export class CoachEngine {
     if (!x) return;
     if (done) x.done = true; else delete x.done;
     this.save();
+    this.bump(); // tell every subscriber (the home page's Today card and calendar), not just the open tab
   }
   /** "Ask the coach for a plan" on the profile tab. */
   ask(text: string): void {

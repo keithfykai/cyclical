@@ -33,7 +33,11 @@ test("allow-list rejects other paths, methods and tricks", () => {
   assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity/../123"), false);
   assert.equal(isAllowedGarminPath("POST", "/download-service/files/activity/123"), false);
   assert.equal(isAllowedGarminPath("GET", "/download-service/files/tcx/123"), false);
-  assert.equal(isAllowedGarminPath("GET", "/usersummary-service/stats/stress/daily/2026-11-01/2026-11-02"), false);
+  // Daily stress and steps take two dates (allowed since the home page needs them).
+  assert.equal(isAllowedGarminPath("GET", "/usersummary-service/stats/stress/daily/2026-11-01/2026-11-02"), true);
+  assert.equal(isAllowedGarminPath("GET", "/usersummary-service/stats/steps/daily/2026-11-01/2026-11-02"), true);
+  assert.equal(isAllowedGarminPath("GET", "/usersummary-service/stats/stress/daily/2026-11-01"), false);
+  assert.equal(isAllowedGarminPath("GET", "/usersummary-service/stats/hydration/daily/2026-11-01/2026-11-02"), false);
   // Raw prefix matches that aren't whole segments, or extra segments.
   assert.equal(isAllowedGarminPath("GET", "/usersummary-service/v2/dailysummariesX"), false);
   assert.equal(isAllowedGarminPath("GET", "/usersummary-service/v2/dailysummaries/extra"), false);

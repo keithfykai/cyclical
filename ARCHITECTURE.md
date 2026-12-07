@@ -186,7 +186,7 @@ Line numbers are from `cycle-routes/app.js` (1825 lines). Each range belongs to 
 
 - Garmin connection, wellness, readiness and activity summaries.
 - run_bro (`src/stores/garminStore.ts`, `src/services/garmin/*`, `src/utils/readiness.ts`, `src/models/*`) is the reference.
-- `@types/web-bluetooth`; `fflate` + `@garmin/fitsdk` (Garmin's FIT decoder, FIT Protocol License) for activity files: `src/services/garmin/garminFitParser.ts` (pure, ported from run_bro), `activityDetails.ts` (download + IndexedDB store `cyclical-garmin/activityDetails`), `src/modules/training/ActivityDetail.tsx` + `trackLayer.ts` (splits table, `garmin-track` map layer re-added on `mapStyleVersion`).
+- `fflate` + `@garmin/fitsdk` (Garmin's FIT decoder, FIT Protocol License) for activity files: `src/services/garmin/garminFitParser.ts` (pure, ported from run_bro), `activityDetails.ts` (download + IndexedDB store `cyclical-garmin/activityDetails`), `src/modules/training/ActivityDetail.tsx` + `trackLayer.ts` (splits table, `garmin-track` map layer re-added on `mapStyleVersion`).
 - The proxy URL is `CFG.GARMIN_PROXY_URL`.
 - Writes `store.garmin`. Exposes `TrainingService.coachSummary()`.
 
@@ -250,10 +250,13 @@ Deploying is handled by `.github/workflows/pages.yml`: `npm ci`, `npm test`, the
 ## Integration notes
 
 - **Readiness suggestion in the planner.** `src/modules/planner/ReadinessHint.tsx` shows `useReadinessSuggestion()` in the Training target card. It never changes the target on its own: **Use** applies the distance and gain, **Dismiss** hides it for the day (Singapore date, per mode and readiness level). A flat suggestion applies elevation 0, which also means the builder adds no climb.
-- **Garmin key.** `GarminKeyCard` appears in the Training card and in the account dialog (below the sign-in or account view). It works signed in or out, and the key stays in localStorage.
-- **Live heart rate.** `LiveHeartRateSlot` renders in the Training card and as the last child of `#liveBox`. Both share one reference-counted Bluetooth connection.
+- **Garmin key.** `GarminKeyCard` appears only in the account dialog's signed-in Profile section; the key stays in localStorage, scoped to the account.
 - **Coach context.** Training registers a coach context provider (`registerCoachContextProvider`), sent as `context.training`. The coach does not also call `TrainingService.coachSummary()`.
 
 ## Panel sections (added after the port)
 
 `AppState.view` (`"activities" | "routes" | "training" | "info"`, default `"activities"`) picks the side panel's section. `AppShell` wraps each section's slots in a `.view` div that stays mounted and is only `hidden`, so modules keep their state and map layers. The top bar's `ViewButtons` (Routes, Training, Info) toggle a section; pressing the open one goes back to Activities. `src/app/views.ts` `openView()` is the one way to switch (the planner's `buildRoute` and `showPools` call it). New slots: `activities.feed` (training module, `ActivitiesFeed.tsx`). The home address field moved to `src/modules/conditions/HomeField.tsx`, rendered by the account dialog's signed-in Profile section with `GarminKeyCard`; `HomeCard` only shows the saved home. Garmin storage is scoped per account (`setGarminScope` in `src/services/garmin/config.ts`; `setGarminAccount` in `garminSync.ts` runs when `store.user` changes).
+
+## Home dashboard
+
+`src/modules/home/` holds the home page cards, rendered at the top of `ActivitiesFeed` (slot `activities.feed`): `TodayHeader` (always), then `HealthCards`, `LoadChart` and `TrainingCalendar` when Garmin is connected. Their maths is pure and tested in `health.ts`, `load.ts` and `calendar.ts`; each component imports its own CSS (`home.css`, `load.css`, `calendar.css`). Weeks and dates are Singapore dates throughout. The extra wellness fields (stress split, steps and goal, intensity minutes, sleep stages, the Body Battery curve for the latest 3 days) come from `mapDailyStress`, `mapDailySteps` and the existing mappers; the stress and steps endpoints are on the Worker's allow-list. `CoachEngine.setDone` now notifies subscribers so Today and the calendar update at once.

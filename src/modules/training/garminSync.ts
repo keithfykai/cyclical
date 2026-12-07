@@ -14,10 +14,10 @@ import { GARMIN_KEYS, garminProxyBase, garminScope, setGarminScope } from "../..
 import { clearGarminCredentials, loadApiKey, maskApiKey, saveApiKey, verifyApiKey } from "../../services/garmin/garminAuth.ts";
 import {
   fetchAllActivities, fetchBodyBattery, fetchDailySummaries, fetchDailyVo2Max, fetchHeartRateZones,
-  fetchHrvSummaries, fetchProfileSettings, fetchSleepSummaries, isoDate,
+  fetchHrvSummaries, fetchProfileSettings, fetchSleepSummaries, fetchDailyStress, fetchDailySteps, isoDate,
 } from "../../services/garmin/garminApi.ts";
 import {
-  mapBodyBattery, mapDailySummaries, mapDisplayName, mapGarminActivity, mapHrv, mapHrZones, mapProfileAge,
+  mapBodyBattery, mapDailySummaries, mapDailyStress, mapDailySteps, mapDisplayName, mapGarminActivity, mapHrv, mapHrZones, mapProfileAge,
   mapSleep, mapVo2, mergeWellness,
 } from "../../services/garmin/garminMapper.ts";
 import type { GarminZoneSet } from "../../services/garmin/garminMapper.ts";
@@ -301,14 +301,16 @@ async function syncWellness(guard: () => void): Promise<void> {
   const settle = async <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null);
   const results = await Promise.all(
     chunks.map(async ([s, e]) => {
-      const [vo2, hrv, sleep, bb, daily] = await Promise.all([
+      const [vo2, hrv, sleep, bb, daily, stress, steps] = await Promise.all([
         settle(fetchDailyVo2Max(s, e)),
         settle(fetchHrvSummaries(s, e)),
         settle(fetchSleepSummaries(s, e)),
         settle(fetchBodyBattery(s, e)),
         settle(fetchDailySummaries(s, e)),
+        settle(fetchDailyStress(s, e)),
+        settle(fetchDailySteps(s, e)),
       ]);
-      return [mapDailySummaries(daily), mapVo2(vo2), mapHrv(hrv), mapSleep(sleep), mapBodyBattery(bb)];
+      return [mapDailySummaries(daily), mapDailySteps(steps), mapDailyStress(stress), mapVo2(vo2), mapHrv(hrv), mapSleep(sleep), mapBodyBattery(bb)];
     }),
   );
 
@@ -316,9 +318,19 @@ async function syncWellness(guard: () => void): Promise<void> {
   const merged = mergeWellness(...results.flat());
   if (!merged.length) return;
   // Keep previously-synced days that weren't re-fetched.
-  const combined = mergeWellness(getAppState().garmin.wellness.map((w) => ({ ...w })), merged).slice(-WELLNESS_DAYS);
+  const combined = trimCurves(mergeWellness(getAppState().garmin.wellness.map((w) => ({ ...w })), merged).slice(-WELLNESS_DAYS));
   writeStorage(GARMIN_KEYS.wellness, JSON.stringify(combined));
   setGarmin({ wellness: combined, readiness: readinessFromWellness(combined) });
+}
+
+/** Keep Body Battery curves only for the latest few days, so localStorage stays small. */
+const CURVE_DAYS = 3;
+export function trimCurves(days: DailyWellness[]): DailyWellness[] {
+  return days.map((d, i) => {
+    if (i >= days.length - CURVE_DAYS || !d.bodyBatteryCurve) return d;
+    const { bodyBatteryCurve: _drop, ...rest } = d;
+    return rest;
+  });
 }
 
 /** Forget the key and everything synced from Garmin in this browser. */

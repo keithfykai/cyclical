@@ -7,8 +7,7 @@
  * response schemas for the Personal API, so the response types below list the Garmin Connect
  * fields we read and mark them optional; the mapper tolerates any of them being missing.
  *
- * Not ported (the proxy's allow-list doesn't include them): fetchActivity (/activity-service)
- * and fetchDailyStress.
+ * Not ported (the proxy's allow-list doesn't include it): fetchActivity (/activity-service).
  */
 import { getValidAccessToken, requireProxy } from "./garminAuth.ts";
 
@@ -179,6 +178,12 @@ export const fetchBodyBattery = (start: string, end: string) =>
 
 export const fetchDailySummaries = (start: string, end: string) =>
   get<unknown>("/usersummary-service/v2/dailysummaries", { startDate: start, endDate: end });
+
+export const fetchDailyStress = (start: string, end: string) =>
+  get<unknown>(`/usersummary-service/stats/stress/daily/${start}/${end}`);
+
+export const fetchDailySteps = (start: string, end: string) =>
+  get<unknown>(`/usersummary-service/stats/steps/daily/${start}/${end}`);
 
 export const fetchHeartRateZones = () => get<unknown>("/biometric-service/heartRateZones/v2");
 

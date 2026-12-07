@@ -32,9 +32,15 @@ Open http://localhost:5173/ for the landing page, or http://localhost:5173/app.h
 
 ## Layout
 
-- **Activities** (the default): your latest Garmin rides, runs and swims, newest first, with this week's totals per sport and a sport filter. Tap an activity for its 1 km splits and to draw its GPS track on the map. Needs a signed-in account with a Garmin key.
+- **Home** (the default), top to bottom:
+  - **Today:** a readiness ring with advice; today's session from the coach's plan (ticked done from the plan or a matching Garmin activity), or the readiness suggestion, with **Plan this route** / **Find a pool**; the 2-hour forecast near home, today's temperatures, lightning, and the best dry window from the 24-hour forecast. Works without Garmin.
+  - **Health** (Garmin): Sleep (score, stages, sleep debt), HRV status (against your usual 28-day band), Body Battery (today's curve), Resting HR (flagged at +5 over usual), Stress (Garmin's levels and time split), Steps & intensity minutes (against your goal and WHO's 150 a week). Each has a 7-day sparkline; tap for 7/30/90-day charts.
+  - **Training load:** 12 weeks of load by sport with the optimal band (0.8–1.3× the previous 4 weeks), the acute:chronic gauge, this week vs last, and load focus (low aerobic / high aerobic / anaerobic, from Garmin Training Effect).
+  - **Calendar:** month or week view with done activities and the coach's planned sessions (done, missed, rest), a day panel, month totals and your streak. Tapping an activity opens it in the list.
+  - **Your activities:** your latest Garmin rides, runs and swims, newest first, with this week's totals per sport and a sport filter. Tap an activity for its 1 km splits and to draw its GPS track on the map.
+  - Garmin parts need a signed-in account with a Garmin key.
 - **Routes** (top bar): the route builder for rides and runs, the pool finder for swims, your routes, Getting home, Weather and Map layers. Clicking the map sets a start or finish only while Routes is open. The coach's "Build this route" opens it.
-- **Training** (top bar): readiness, load, trends, VO2 max, PRs, race predictions and live heart rate.
+- **Training** (top bar): readiness, load, trends, VO2 max, PRs and race predictions.
 - **Info** (top bar): data sources and credits.
 - **Profile** (the account dialog, signed in): your home address (used by Getting home; it syncs to your account) and your Garmin Personal API key. Garmin is only offered to signed-in accounts. The key and Garmin data stay in this browser, filed under the account: signing out hides them, signing back in brings them back, and another account on the same browser never sees them.
 
@@ -97,7 +103,7 @@ Lightning and heavy rain near a route are also added to the route's weather bann
   - `conditions/`: weather, Live now, Getting home, bail-out points.
   - `live/`: the live session (following the rider, hazards ahead, reroute proposals).
   - `coach/` and `account/`: the AI Coach and sign-in/sync.
-  - `training/`: Garmin sync, readiness, the training dashboard and live heart rate.
+  - `training/`: Garmin sync, readiness and the training dashboard.
 - `src/lib/`: pure geometry and scoring functions (the typed port of `lib.js`), covered by `src/lib/lib.test.ts`. The root `lib.js` re-exports it for the Worker and rules tests.
 - `src/styles/app.css`: the original `styles.css`, unchanged.
 - `public/data/`: the datasets, unchanged.
@@ -212,7 +218,6 @@ Under the route list, **Start session** follows the athlete along the selected r
 - **Detours:** the app leaves the route 500 m before the hazard (turning back if the athlete is already closer), routes through a point 350 to 1200 m to either side, and rejoins after it. It tries all 6 of these at once and keeps the shortest one that stays at least 80 m from the hazard. Lightning is never detoured.
 - **Before setting off,** a reported obstacle anywhere on the route gets a detour too.
 - **The coach:** while riding, each new hazard is sent to the AI Coach once, as a message from the app. The coach reads `get_live_route_status`, backs the app's proposal or makes its own with `propose_reroute`, and its reply appears under the proposal. It sees hazard names and km only, never coordinates. Without a connected coach, the app's own proposal stands.
-- **Live heart rate (new):** the live panel also has a **Connect heart-rate sensor** button (see below).
 - **Demo:** add `?demo` to the URL for **Simulate (demo)**, which plays the ride quickly and pauses at each proposal. The console also gets `liveDemo.obstacleAtKm(8)`.
 - **Traffic incidents** are off until the Worker has an `LTA_ACCOUNT_KEY` secret (see `coach-worker/README.md`).
 
@@ -241,22 +246,6 @@ The key and the synced data stay in this browser: localStorage (`garmin:*` keys)
 ### Readiness in the planner
 
 With readiness available, the Training target card shows a suggestion such as "Recovery ride: about 18 km, flat". It never changes your target by itself. **Use** applies its distance and elevation, and **Dismiss** hides it for the rest of the day. Recover days suggest about 60% of your usual distance, flat (elevation 0, so no climbs are added). Moderate days suggest about 85%, with gentle climbing. Ready days suggest up to 125%, with climbing. "Usual" is your median session for that sport over the last 28 days, or the mode's default distance.
-
-### Live heart rate (Web Bluetooth)
-
-**Connect heart-rate sensor** in the Training card and in the live session panel reads any standard Bluetooth heart-rate sensor: a chest strap, or a Garmin watch with **Broadcast Heart Rate** turned on. It shows your zone, using Garmin's HR zones for the sport, then the profile's max HR, then 220 minus your age. It warns when you go above your approach's cap: 180 minus your age for MAF, zone 3 or higher on easy days for Polarised and Norwegian, and within 3% of max for any approach.
-
-Web Bluetooth needs a secure page (https or localhost) and a supporting browser:
-
-| Browser | Live HR |
-|---|---|
-| Chrome, Edge, Opera on Windows, macOS, ChromeOS, Linux | Yes (on Linux, Bluetooth may need enabling in `chrome://flags`) |
-| Chrome, Edge, Samsung Internet on Android | Yes |
-| Safari on macOS | No |
-| Any browser on iPhone or iPad (Safari, Chrome, Firefox all use WebKit) | No |
-| Firefox (desktop and Android) | No |
-
-Where it isn't supported, the app says so and the rest of the Training card still works.
 
 ## Accounts and sync
 
@@ -324,4 +313,3 @@ Google sign-in in the emulators opens a test account picker instead of Google.
 - The bicycle parking file holds only 14 sites around Hillview and Bukit Panjang. Island-wide data needs the LTA DataMall `BicycleParkingv2` API and a DataMall account key.
 - Mapbox's cycling profile decides which roads to use. Check any route before riding it.
 - Garmin: splits and GPS tracks come from each activity's original FIT file, downloaded for outdoor runs and rides from the last 90 days (up to 20 per sync, 3 at a time) and kept in this browser's IndexedDB. Open one under **Training → Recent activities** to see 1 km splits and draw its track on the map. Garmin hasn't documented whether the download returns a ZIP or a bare FIT, so both are handled; the proxy follows one redirect, only to https on garmin.com. Daily stress detail isn't synced. Only Garmin's own VO2 max is shown, not an estimate of the app's own. Insights use runs only.
-- Live heart rate doesn't work on iPhone or iPad, or in Safari or Firefox (see the table above).

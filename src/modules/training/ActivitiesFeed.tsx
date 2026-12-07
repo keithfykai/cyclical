@@ -12,6 +12,10 @@ import { ActivityDetail } from "./ActivityDetail.tsx";
 import { formatDuration, formatPace, sportOf, startOfWeek } from "./analytics.ts";
 import { syncGarmin } from "./garminSync.ts";
 import { useTrainingData } from "./hooks.ts";
+import { TodayHeader } from "../home/TodayHeader.tsx";
+import { HealthCards } from "../home/HealthCards.tsx";
+import { LoadChart } from "../home/LoadChart.tsx";
+import { TrainingCalendar } from "../home/Calendar.tsx";
 
 type Filter = "all" | "run" | "ride" | "swim";
 const FILTERS: { key: Filter; label: string }[] = [
@@ -53,16 +57,35 @@ export function ActivitiesFeed() {
   const list = useMemo(() => (filter === "all" ? sorted : sorted.filter((a) => sportOf(a.type) === filter)), [sorted, filter]);
   const withDetails = useMemo(() => new Set(detailIds), [detailIds]);
 
+  /** From the calendar: show that activity in the list, opened, and scroll to it. */
+  const openFromCalendar = (id: string) => {
+    const i = sorted.findIndex((a) => a.id === id);
+    if (i < 0) return;
+    setFilter("all");
+    setShown((n) => Math.max(n, i + 1));
+    setOpenId(id);
+    setTimeout(() => document.getElementById(`feed-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+
+  // The home page: Today (works without Garmin: the coach's plan and the weather), then the Garmin
+  // dashboard (health, load, calendar) and the activity list once Garmin is connected.
   if (!connected) {
     return (
-      <Card collapseKey="activitiesCard" id="activitiesCard" headingId="h-activities" title="Your activities" step="🏅" stepIcon>
-        <GarminPrompt what="latest rides, runs and swims, with splits and route maps" />
-      </Card>
+      <>
+        <TodayHeader />
+        <Card collapseKey="activitiesCard" id="activitiesCard" headingId="h-activities" title="Your activities" step="🏅" stepIcon>
+          <GarminPrompt what="health, training load, calendar and latest rides, runs and swims" />
+        </Card>
+      </>
     );
   }
 
   return (
     <>
+      <TodayHeader />
+      <HealthCards />
+      <LoadChart />
+      <TrainingCalendar onOpenActivity={openFromCalendar} />
       <Card
         collapseKey="activitiesCard" id="activitiesCard" headingId="h-activities" title="Your activities" step="🏅" stepIcon
         meta={syncing ? "Syncing…" : lastSync ? `Synced ${new Date(lastSync).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })}` : undefined}
@@ -85,7 +108,7 @@ export function ActivitiesFeed() {
         ) : (
           <ul className="feed">
             {list.slice(0, shown).map((a) => (
-              <li key={a.id}>
+              <li key={a.id} id={`feed-${a.id}`}>
                 <ActivityCard a={a} hasDetails={withDetails.has(a.id)} open={openId === a.id} onToggle={() => setOpenId(openId === a.id ? null : a.id)} />
                 {openId === a.id && <ActivityDetail key={a.id} activity={a} onClose={() => setOpenId(null)} />}
               </li>

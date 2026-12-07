@@ -242,6 +242,22 @@ export interface DailyWellness {
   restingHeartRate?: number;
   avgStress?: number;
   steps?: number;
+  /** New for the home page (field names read defensively; Garmin publishes no schema). */
+  stepGoal?: number;
+  moderateIntensityMinutes?: number;
+  vigorousIntensityMinutes?: number;
+  /** Seconds at each stress level through the day. */
+  stressRestSeconds?: number;
+  stressLowSeconds?: number;
+  stressMediumSeconds?: number;
+  stressHighSeconds?: number;
+  /** Sleep stages, seconds. */
+  deepSleepSeconds?: number;
+  lightSleepSeconds?: number;
+  remSleepSeconds?: number;
+  awakeSleepSeconds?: number;
+  /** Body Battery through the day as [unix ms, 0–100] (kept for the latest few days only). */
+  bodyBatteryCurve?: [number, number][];
 }
 export type ReadinessLevel = "ready" | "moderate" | "recover" | "unknown";
 /** run_bro src/utils/readiness.ts Readiness. */

@@ -166,3 +166,34 @@ describe("auth and api helpers", () => {
     expect(garminProxyBase({ GARMIN_PROXY_URL: "", COACH_URL: "not a url" })).toBe("");
   });
 });
+
+describe("home-page wellness mappers", () => {
+  it("reads daily stress with the time at each level", async () => {
+    const { mapDailyStress } = await import("./garminMapper.ts");
+    expect(mapDailyStress([{ calendarDate: "2026-12-06", values: { overallStressLevel: 31, restStressDuration: 28800, lowStressDuration: 14400, mediumStressDuration: 3600, highStressDuration: 600 } }])).toEqual([
+      { date: "2026-12-06", avgStress: 31, stressRestSeconds: 28800, stressLowSeconds: 14400, stressMediumSeconds: 3600, stressHighSeconds: 600 },
+    ]);
+    // Garmin uses -1/-2 for "not enough data"; those days are skipped.
+    expect(mapDailyStress([{ calendarDate: "2026-12-05", values: { overallStressLevel: -1 } }])).toEqual([]);
+    expect(mapDailyStress(null)).toEqual([]);
+  });
+  it("reads daily steps and goal", async () => {
+    const { mapDailySteps } = await import("./garminMapper.ts");
+    expect(mapDailySteps([{ calendarDate: "2026-12-06", totalSteps: 9120, stepGoal: 8000 }])).toEqual([{ date: "2026-12-06", steps: 9120, stepGoal: 8000 }]);
+    expect(mapDailySteps({ values: [{ calendarDate: "2026-12-06", values: { totalSteps: 10 } }] })).toEqual([{ date: "2026-12-06", steps: 10 }]);
+  });
+  it("keeps the Body Battery curve and sleep stages", async () => {
+    const { mapBodyBattery, mapSleep } = await import("./garminMapper.ts");
+    const t = Date.UTC(2026, 11, 6);
+    const [bb] = mapBodyBattery([{ date: "2026-12-06", bodyBatteryValuesArray: [[t + 60000, 40], [t, 35], [t + 120000, null], ["x", 5]] }]);
+    expect(bb.bodyBatteryCurve).toEqual([[t, 35], [t + 60000, 40]]);
+    expect(bb.bodyBatteryHigh).toBe(40);
+    const [sl] = mapSleep([{ dailySleepDTO: { calendarDate: "2026-12-06", sleepTimeSeconds: 27000, deepSleepSeconds: 5400, lightSleepSeconds: 14400, remSleepSeconds: 7200, awakeSleepSeconds: 600 } }]);
+    expect(sl).toMatchObject({ deepSleepSeconds: 5400, remSleepSeconds: 7200, awakeSleepSeconds: 600 });
+  });
+  it("reads intensity minutes and step goal from daily summaries", async () => {
+    const { mapDailySummaries } = await import("./garminMapper.ts");
+    expect(mapDailySummaries({ data: [{ calendarDate: "2026-12-06", moderateIntensityMinutes: 30, vigorousIntensityMinutes: 12, dailyStepGoal: 7000 }] })[0])
+      .toMatchObject({ moderateIntensityMinutes: 30, vigorousIntensityMinutes: 12, stepGoal: 7000 });
+  });
+});

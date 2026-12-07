@@ -1,0 +1,51 @@
+/* Home "Training load" card (LoadChart.tsx). Theme variables only, so light and dark both work. */
+.ld { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ld-chart svg { max-width: 100%; }
+.ld-band { fill: var(--park); opacity: 0.14; }
+.ld-band-key { background: var(--park); opacity: 0.3; }
+.ld-below .ld-seg { opacity: 0.5; }
+.ld-over-outline { fill: none; stroke: #c62828; stroke-width: 1.5; }
+.ld-over-mark { fill: #c62828; }
+.ld-projected { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.ld-basis { margin: -6px 0 0; }
+
+.ld-gauge-wrap { gap: 4px; }
+.ld-gauge-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ld-gauge-head .k { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.ld-gauge { position: relative; display: flex; gap: 2px; height: 10px; }
+.ld-zone { display: block; height: 100%; flex-basis: 0; }
+.ld-zone:first-child { border-radius: 5px 0 0 5px; }
+.ld-zone-spike { border-radius: 0 5px 5px 0; } /* not :last-of-type: the needle span comes after it */
+.ld-zone-low { background: var(--line); }
+.ld-zone-optimal { background: var(--shelter, #0f9d8a); opacity: 0.75; }
+.ld-zone-high { background: var(--brand); opacity: 0.7; }
+.ld-zone-spike { background: #c62828; opacity: 0.75; }
+.ld-needle {
+  position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 2px;
+  background: var(--ink); box-shadow: 0 0 0 2px var(--surface);
+}
+.ld-gauge-scale { position: relative; height: 12px; font: 9px var(--font-data); color: var(--muted); }
+.ld-gauge-scale span { position: absolute; transform: translateX(-50%); }
+.ld-gauge-wrap .hint { margin: 0; }
+
+.ld-compare .v small { font: 500 11px var(--font-ui); color: var(--muted); }
+
+.ld-focus h3 .meta { font-weight: 400; }
+.ld-focus-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ld-focus-list li { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) 3em; align-items: center; gap: 8px; font-size: 13px; }
+.ld-focus-list li.short .ld-focus-name { font-weight: 600; }
+.ld-focus-track { position: relative; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.ld-focus-target { position: absolute; top: 0; bottom: 0; background: var(--ink); opacity: 0.12; }
+.ld-focus-fill { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 3px; max-width: 100%; }
+.ld-focus-pct { font-family: var(--font-data); font-variant-numeric: tabular-nums; text-align: right; }
+.ld-focus-hint { margin: 0; font-size: 14px; border-left: 3px solid var(--brand); padding: 2px 10px; }
+.ld-focus .hint { margin: 0; }
+
+:root[data-theme="dark"] .ld-over-mark { fill: #ffb4ab; }
+:root[data-theme="dark"] .ld-over-outline { stroke: #ffb4ab; }
+:root[data-theme="dark"] .ld-zone-spike { background: #ffb4ab; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ld-over-mark { fill: #ffb4ab; }
+  :root:not([data-theme="light"]) .ld-over-outline { stroke: #ffb4ab; }
+  :root:not([data-theme="light"]) .ld-zone-spike { background: #ffb4ab; }
+}

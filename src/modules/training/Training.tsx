@@ -1,6 +1,5 @@
 // Training module (new): Garmin Connect sync, readiness and recovery, a training dashboard (weekly
-// volume by sport, pace/speed and HR trends, VO2 max, training load, PRs, race predictions) and
-// live heart rate over Bluetooth. Ported from run_bro (garminStore, activityStore, insights,
+// volume by sport, pace/speed and HR trends, VO2 max, training load, PRs, race predictions). Ported from run_bro (garminStore, activityStore, insights,
 // readiness, stats screens) and generalised for triathlon (ride / run / swim).
 // Owns slots training.panel and activities.feed (the app's default view). Garmin is a signed-in
 // feature: the key lives in the account dialog's profile section. Writes store.garmin. Registers the "training" service and a coach
@@ -24,13 +23,11 @@ import { coachProfileAndPlan, todaySg } from "./coachData.ts";
 import { ActivitiesFeed, GarminPrompt } from "./ActivitiesFeed.tsx";
 import { getTrainingData, isStale, setGarminAccount, syncGarmin } from "./garminSync.ts";
 import { useReadinessSuggestion, useTrainingData } from "./hooks.ts";
-import { LiveHeartRateSlot } from "./LiveHeartRate.tsx";
 import { generateInsights } from "./insights.ts";
 import { latestMetric } from "./readiness.ts";
 import "./training.css";
 
 export { GarminKeyCard } from "./GarminKeyCard.tsx";
-export { LiveHeartRateSlot } from "./LiveHeartRate.tsx";
 export { useReadinessSuggestion } from "./hooks.ts";
 
 const SPORTS = [
@@ -88,7 +85,6 @@ export function Training() {
         ) : (
           <GarminPrompt what="readiness, weekly training by sport, trends, VO2 max, training load, PRs and race predictions" />
         )}
-        <LiveHeartRateSlot />
       </Card>
     </InSlot>
     </>

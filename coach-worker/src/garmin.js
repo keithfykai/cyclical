@@ -31,6 +31,8 @@ export const GARMIN_ROUTES = Object.freeze([
   { method: "GET", path: "/sleep-service/sleep/dailySleepSummariesByDate", kind: "exact" },
   { method: "GET", path: "/wellness-service/wellness/bodyBattery/reports/daily", kind: "exact" },
   { method: "GET", path: "/usersummary-service/v2/dailysummaries", kind: "exact" },
+  { method: "GET", path: "/usersummary-service/stats/stress/daily", kind: "dated" },
+  { method: "GET", path: "/usersummary-service/stats/steps/daily", kind: "dated" },
   { method: "GET", path: "/biometric-service/heartRateZones/v2", kind: "exact" },
   { method: "GET", path: "/userprofile-service/userprofile/settings", kind: "exact" },
   // Original activity file (ZIP holding a .fit) for splits and the GPS track.
