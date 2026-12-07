@@ -4,14 +4,19 @@
 // in module state (persisted to localStorage, never Firestore).
 //
 // Differences from run_bro:
-//  - No sign-in requirement (run_bro needed Firestore for activities; here they stay in this browser).
+//  - Garmin is a signed-in feature. The Personal API key is saved once per account, encrypted on the
+//    coach Worker (/garmin-key), so every device the user signs in on can sync; this browser holds
+//    neither the key nor the Garmin token. The synced data still stays in each browser.
 //  - FIT enrichment covers rides as well as runs, and the details go to IndexedDB, not Firestore.
 //  - Also fetches HR zones and the profile's birth date (for live HR zones).
-import { getAppState, updateSlice } from "../../app/store.ts";
+import { getAppState, getService, updateSlice } from "../../app/store.ts";
 import type { DailyWellness, GarminState } from "../../app/types.ts";
 import { readJson, readStorage, writeStorage } from "../../shared/storage.ts";
 import { GARMIN_KEYS, garminProxyBase, garminScope, setGarminScope } from "../../services/garmin/config.ts";
-import { clearGarminCredentials, loadApiKey, maskApiKey, saveApiKey, verifyApiKey } from "../../services/garmin/garminAuth.ts";
+import {
+  clearLegacyCredentials, GarminAuthError, maskApiKey, migrateLocalKey, removeKeyFromAccount, saveKeyToAccount, setIdTokenProvider,
+} from "../../services/garmin/garminAuth.ts";
+import type { GarminKeyStatus } from "../../services/garmin/garminAuth.ts";
 import {
   fetchAllActivities, fetchBodyBattery, fetchDailySummaries, fetchDailyVo2Max, fetchHeartRateZones,
   fetchHrvSummaries, fetchProfileSettings, fetchSleepSummaries, fetchDailyStress, fetchDailySteps, isoDate,
@@ -21,7 +26,7 @@ import {
   mapSleep, mapVo2, mergeWellness,
 } from "../../services/garmin/garminMapper.ts";
 import type { GarminZoneSet } from "../../services/garmin/garminMapper.ts";
-import { GarminApiError } from "../../services/garmin/garminApi.ts";
+import { GarminApiError, isNoGarminKey } from "../../services/garmin/garminApi.ts";
 import {
   clearActivityDetails, fetchActivityDetails, putActivityDetails, storedDetailIds,
 } from "../../services/garmin/activityDetails.ts";
@@ -60,12 +65,19 @@ export interface TrainingData {
   detailIds: string[];
   /** Activity files still downloading in the current sync (0 when idle). */
   detailsPending: number;
+  /** Removing the key from the account is in progress. */
+  removing: boolean;
+  /** The coach Worker predates /garmin-key: Garmin can't sync until it's redeployed. */
+  serverOutdated: boolean;
 }
 
 let data: TrainingData = {
   activities: [], zones: [], garminAge: null, athleteName: null, maskedKey: "", connecting: false, progress: 0,
-  configured: false, detailIds: [], detailsPending: 0,
+  configured: false, detailIds: [], detailsPending: 0, removing: false, serverOutdated: false,
 };
+
+// Garmin requests authenticate with the signed-in user's Firebase ID token.
+setIdTokenProvider((forceRefresh) => getService("account")?.getIdToken?.(forceRefresh) ?? Promise.resolve(null));
 const listeners = new Set<() => void>();
 
 export function getTrainingData(): TrainingData { return data; }
@@ -94,20 +106,71 @@ export function setGarminAccount(uid: string | null): void {
   if (uid === garminScope() && restored) return;
   setGarminScope(uid);
   restored = false;
+  confirmedScope = null;
   syncing = false;
-  setData({ activities: [], zones: [], garminAge: null, athleteName: null, maskedKey: "", connecting: false, progress: 0, detailIds: [], detailsPending: 0 });
+  generation++;
+  setData({ activities: [], zones: [], garminAge: null, athleteName: null, maskedKey: "", connecting: false, progress: 0, detailIds: [], detailsPending: 0, removing: false, serverOutdated: false });
   setGarmin({ connected: false, syncing: false, lastSync: null, error: null, readiness: null, wellness: [], activities: null });
   if (uid) {
     initGarmin();
-    void syncIfStale();
+    // Confirm the cached status with the Worker (moving an older build's local key to the account
+    // first), then sync if the data is stale.
+    void refreshGarminStatus().then((ok) => { if (ok && garminScope() === uid) return syncIfStale(); });
   }
 }
+
+/** Bumped whenever this browser's Garmin data is reset, so an in-flight sync drops its results. */
+let generation = 0;
+
+interface CachedStatus { connected?: boolean; last4?: string }
+
+/** Record the account's key status: cached for the next first paint, and shown. */
+function applyStatus(status: GarminKeyStatus): void {
+  writeStorage(GARMIN_KEYS.status, JSON.stringify(status.connected ? { connected: true, last4: status.last4 } : { connected: false }));
+  setData({ maskedKey: status.connected ? maskApiKey(status.last4) : "", serverOutdated: false });
+  setGarmin({ connected: status.connected });
+}
+
+/**
+ * Ask the Worker whether the signed-in account has a Garmin key, migrating a key an older build
+ * left in this browser. Resolves true when the status is known. If the key was removed elsewhere,
+ * this browser's synced Garmin data is cleared too.
+ */
+export async function refreshGarminStatus(): Promise<boolean> {
+  const scope = garminScope();
+  if (!scope || !garminProxyBase()) return false;
+  const wasConnected = getAppState().garmin.connected;
+  try {
+    const status = await migrateLocalKey(scope);
+    if (garminScope() !== scope) return false;
+    if (!status.connected && wasConnected) clearSyncedData();
+    applyStatus(status);
+    confirmedScope = scope;
+    return true;
+  } catch (e) {
+    if (garminScope() !== scope) return false;
+    if (e instanceof GarminAuthError && e.code === "outdated") {
+      setData({ serverOutdated: true });
+      setGarmin({ connected: false });
+    }
+    // Offline or a server error: keep the cached status and try again next time.
+    return false;
+  }
+}
+
+/**
+ * The account whose stored-key support the Worker has confirmed in this page session. Garmin
+ * requests carry the Firebase ID token; an older Worker would pass that header straight on to
+ * Garmin, so nothing is sent through /garmin until /garmin-key has answered for this account.
+ */
+let confirmedScope: string | null = null;
 
 /** Restore persisted state into the store. Safe to call more than once. No-op when signed out. */
 export function initGarmin(): void {
   if (restored || !garminScope()) return;
   restored = true;
-  const key = loadApiKey();
+  const cached = readJson<CachedStatus>(GARMIN_KEYS.status);
+  const connected = cached?.connected === true;
   const wellness = readJson<DailyWellness[]>(GARMIN_KEYS.wellness) ?? [];
   const activities = readJson<TrainingActivity[]>(GARMIN_KEYS.activities) ?? [];
   const lastSync = Number(readStorage(GARMIN_KEYS.lastSync)) || null;
@@ -117,12 +180,12 @@ export function initGarmin(): void {
     zones: readJson<GarminZoneSet[]>(GARMIN_KEYS.hrZones) ?? [],
     garminAge: prof?.age ?? null,
     athleteName: readStorage(GARMIN_KEYS.athlete) || null,
-    maskedKey: maskApiKey(key),
+    maskedKey: connected ? maskApiKey(cached?.last4) : "",
     configured: !!garminProxyBase(),
   });
   void storedDetailIds().then((ids) => setData({ detailIds: [...ids] }));
   setGarmin({
-    connected: !!key,
+    connected,
     lastSync,
     wellness: Array.isArray(wellness) ? wellness : [],
     readiness: wellness.length ? readinessFromWellness(wellness) : null,
@@ -139,21 +202,28 @@ export function isStale(): boolean {
 
 const errMsg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
-/** Save the API key the user pasted, verify it with Garmin, then run a full sync. */
+/**
+ * Save the API key the user pasted to the account (the Worker checks it with Garmin first, so a bad
+ * key is never saved), then run a full sync.
+ */
 export async function connectGarmin(apiKey: string): Promise<boolean> {
-  if (!garminScope()) {
+  const scope = garminScope();
+  if (!scope) {
     setGarmin({ error: "Sign in to connect Garmin." });
     return false;
   }
   setData({ connecting: true });
   setGarmin({ error: null });
   try {
-    // Exchange first so a bad key is never saved; the token it mints is cached.
-    await verifyApiKey(apiKey);
-    saveApiKey(apiKey, { keepToken: true });
+    const status = await saveKeyToAccount(apiKey);
+    if (garminScope() !== scope) return false;
+    clearLegacyCredentials(scope);
+    applyStatus(status);
+    confirmedScope = scope; // the Worker just stored the key, so it supports stored keys
     let name = "";
     try {
       const settings = await fetchProfileSettings();
+      if (garminScope() !== scope) return false;
       name = mapDisplayName(settings);
       const age = mapProfileAge(settings);
       writeStorage(GARMIN_KEYS.profile, JSON.stringify(age ? { age } : {}));
@@ -161,13 +231,14 @@ export async function connectGarmin(apiKey: string): Promise<boolean> {
     } catch {
       // Name and age are optional; ignore.
     }
+    if (garminScope() !== scope) return false;
     writeStorage(GARMIN_KEYS.athlete, name);
-    setData({ connecting: false, athleteName: name || null, maskedKey: maskApiKey(apiKey.trim()) });
-    setGarmin({ connected: true });
+    setData({ connecting: false, athleteName: name || null });
     await syncGarmin({ forceFullSync: true });
     return true;
   } catch (e) {
-    setData({ connecting: false });
+    if (garminScope() !== scope) return false;
+    setData({ connecting: false, ...(e instanceof GarminAuthError && e.code === "outdated" ? { serverOutdated: true } : {}) });
     setGarmin({ error: errMsg(e, "Could not connect to Garmin.") });
     return false;
   }
@@ -178,12 +249,18 @@ let syncing = false;
 /** Thrown when the signed-in account changes during a sync, so nothing lands in the wrong account. */
 class AccountChanged extends Error {}
 function guardScope(scope: string | null): () => void {
-  return () => { if (garminScope() !== scope) throw new AccountChanged(); };
+  const gen = generation;
+  return () => { if (garminScope() !== scope || generation !== gen) throw new AccountChanged(); };
 }
 
 /** Pull activities + wellness (and HR zones) from Garmin and merge them into local state. */
 export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Promise<void> {
   if (!garminScope() || !getAppState().garmin.connected || syncing) return;
+  // Only talk to /garmin once this Worker has confirmed it stores keys (see confirmedScope).
+  if (confirmedScope !== garminScope()) {
+    if (!(await refreshGarminStatus())) return;
+    if (!getAppState().garmin.connected) return;
+  }
   const scope = garminScope();
   const guard = guardScope(scope);
   syncing = true;
@@ -229,12 +306,19 @@ export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Pro
     } catch (e) { if (e instanceof AccountChanged) throw e; /* else keep the previous zones */ }
 
     const latestStart = activities.reduce((max, a) => (a.startTime > max ? a.startTime : max), cursor ?? 0);
+    guard(); // the account may have changed, or the key been removed, while the optional steps ran
     writeStorage(GARMIN_KEYS.lastSync, String(now));
     writeStorage(GARMIN_KEYS.cursor, String(latestStart));
     setData({ progress: incoming.length });
     setGarmin({ syncing: false, lastSync: now, error: wellnessError });
   } catch (e) {
-    if (e instanceof AccountChanged) return; // setGarminAccount already reset the state
+    if (e instanceof AccountChanged) return; // setGarminAccount or a disconnect already reset the state
+    if (isNoGarminKey(e)) {
+      // The key was removed from the account (on another device): not connected any more.
+      clearSyncedData();
+      applyStatus({ connected: false });
+      return;
+    }
     setGarmin({ syncing: false, error: errMsg(e, "Garmin sync failed.") });
   } finally {
     if (garminScope() === scope) syncing = false;
@@ -333,15 +417,42 @@ export function trimCurves(days: DailyWellness[]): DailyWellness[] {
   });
 }
 
-/** Forget the key and everything synced from Garmin in this browser. */
-export function disconnectGarmin(): void {
-  clearGarminCredentials();
-  for (const k of [GARMIN_KEYS.lastSync, GARMIN_KEYS.cursor, GARMIN_KEYS.athlete, GARMIN_KEYS.wellness, GARMIN_KEYS.activities, GARMIN_KEYS.hrZones, GARMIN_KEYS.profile]) {
+/** Delete everything synced from Garmin into this browser for the current account. */
+function clearSyncedData(): void {
+  const scope = garminScope();
+  if (!scope) return;
+  generation++; // an in-flight sync drops its results
+  clearLegacyCredentials(scope);
+  for (const k of [GARMIN_KEYS.status, GARMIN_KEYS.lastSync, GARMIN_KEYS.cursor, GARMIN_KEYS.athlete, GARMIN_KEYS.wellness, GARMIN_KEYS.activities, GARMIN_KEYS.hrZones, GARMIN_KEYS.profile]) {
     writeStorage(k, null);
   }
   void clearActivityDetails();
   setData({ activities: [], zones: [], garminAge: null, athleteName: null, maskedKey: "", progress: 0, connecting: false, detailIds: [], detailsPending: 0 });
   setGarmin({ connected: false, syncing: false, lastSync: null, error: null, readiness: null, wellness: [], activities: null });
+}
+
+/**
+ * Remove the key from the account (Garmin sync stops on every device), then delete what was synced
+ * into this browser. On failure nothing local changes and the error is shown.
+ */
+export async function disconnectGarmin(): Promise<boolean> {
+  const scope = garminScope();
+  if (!scope || data.removing) return false;
+  setData({ removing: true });
+  setGarmin({ error: null });
+  try {
+    const status = await removeKeyFromAccount();
+    if (garminScope() !== scope) return false;
+    clearSyncedData();
+    applyStatus(status.connected ? { connected: false } : status);
+    setData({ removing: false });
+    return true;
+  } catch (e) {
+    if (garminScope() !== scope) return false;
+    setData({ removing: false, ...(e instanceof GarminAuthError && e.code === "outdated" ? { serverOutdated: true } : {}) });
+    setGarmin({ error: errMsg(e, "Could not remove your Garmin key.") });
+    return false;
+  }
 }
 
 /** "Dec 6, 7:01 AM" or "Never" (run_bro lastSyncLabel). */

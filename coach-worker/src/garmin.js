@@ -9,7 +9,12 @@
 //   - only the Authorization and Accept headers go upstream; only the body, status and
 //     content-type come back,
 //   - the API key and bearer token are never logged, stored or echoed in an error.
+// With "Authorization: Firebase <ID token>" the Worker uses the account's stored, encrypted key
+// instead (src/garminKeys.js); the browser then never holds the key or a Garmin token.
 // Requests must come from an allowed origin (the same ALLOWED_ORIGINS as the coach).
+
+import { isFirebaseAuth } from "./firebaseAuth.js";
+import { GarminKeyError, authenticate, forgetToken, getGarminToken, jsonResponse, rateLimit, requireConfig } from "./garminKeys.js";
 
 export const GARMIN_BASE_URL = "https://personal.connectapi.garmin.com";
 export const GARMIN_TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
@@ -80,8 +85,14 @@ export function garminCors(cors) {
 /**
  * Handle /garmin and /garmin/* requests. `cors` is corsHeaders(origin, env.ALLOWED_ORIGINS)
  * (null when the origin isn't allowed). `fetchImpl` is injectable for tests.
+ *
+ * Three ways to authenticate:
+ *   - "Bearer <garmin jwt>" and "ApiKey <key>" (token exchange) pass straight through.
+ *   - "Firebase <ID token>" (stored-key mode): the Worker verifies the token, uses the account's
+ *     stored key (src/garminKeys.js) to get a Garmin token, and forwards with that instead.
+ * `env` and `deps` ({ authFetch, now }) are only needed for stored-key mode.
  */
-export async function handleGarmin(request, cors, fetchImpl = fetch) {
+export async function handleGarmin(request, cors, fetchImpl = fetch, env = undefined, deps = {}) {
   const headers = garminCors(cors);
   if (!headers) return plain("This site is not allowed to use the Garmin proxy.", 403);
   const url = new URL(request.url);
@@ -93,43 +104,98 @@ export async function handleGarmin(request, cors, fetchImpl = fetch) {
   }
   if (!upstream || !isAllowedGarminPath(request.method, upstream)) return plain("Not found", 404, headers);
 
-  const fwd = {};
   const auth = request.headers.get("authorization");
   const accept = request.headers.get("accept");
+  if (isFirebaseAuth(auth)) return storedKeyProxy(request, upstream, url.search, accept, headers, fetchImpl, env, deps);
+
+  const fwd = {};
   if (auth) fwd.authorization = auth;
   if (accept) fwd.accept = accept;
 
   let res;
   try {
-    res = await fetchImpl(GARMIN_BASE_URL + upstream + url.search, {
-      method: request.method,
-      headers: fwd,
-      redirect: "manual",
-      signal: AbortSignal.timeout(30_000),
-    });
-    // Activity files may be served from a signed URL elsewhere on Garmin's domain. Follow one
-    // such redirect, without the Authorization header (a signed URL doesn't need it).
-    if (isRedirect(res.status) && upstream.startsWith(GARMIN_DOWNLOAD_PATH + "/")) {
-      const next = safeGarminRedirect(res.headers.get("location"), GARMIN_BASE_URL + upstream);
-      if (next) {
-        res = await fetchImpl(next, {
-          method: "GET",
-          headers: accept ? { accept } : {},
-          redirect: "manual",
-          signal: AbortSignal.timeout(30_000),
-        });
-      }
-    }
+    res = await forward(upstream, url.search, request.method, fwd, accept, fetchImpl);
   } catch {
     // Deliberately no details: they could echo the request.
     return plain("Garmin could not be reached.", 502, headers);
   }
+  return toClient(res, headers);
+}
+
+/** One upstream call, following one vetted redirect for activity-file downloads. */
+async function forward(upstream, search, method, fwd, accept, fetchImpl) {
+  let res = await fetchImpl(GARMIN_BASE_URL + upstream + search, {
+    method,
+    headers: fwd,
+    redirect: "manual",
+    signal: AbortSignal.timeout(30_000),
+  });
+  // Activity files may be served from a signed URL elsewhere on Garmin's domain. Follow one
+  // such redirect, without the Authorization header (a signed URL doesn't need it).
+  if (isRedirect(res.status) && upstream.startsWith(GARMIN_DOWNLOAD_PATH + "/")) {
+    const next = safeGarminRedirect(res.headers.get("location"), GARMIN_BASE_URL + upstream);
+    if (next) {
+      res = await fetchImpl(next, {
+        method: "GET",
+        headers: accept ? { accept } : {},
+        redirect: "manual",
+        signal: AbortSignal.timeout(30_000),
+      });
+    }
+  }
+  return res;
+}
+
+/** The browser's copy of an upstream response: body, status and content-type only. */
+function toClient(res, headers) {
   const out = { ...headers, "cache-control": "no-store" };
   const type = res.headers.get("content-type");
   if (type) out["content-type"] = type;
   // A redirect would point the browser somewhere we haven't vetted: report it as an error.
   const status = isRedirect(res.status) ? 502 : res.status;
   return new Response(status === 502 && res.status !== 502 ? null : res.body, { status, headers: out });
+}
+
+/**
+ * Stored-key mode: verify the Firebase ID token, get a Garmin token from the account's stored
+ * key, and forward with "Authorization: Bearer <garmin token>". The Firebase token never goes
+ * upstream, and the token exchange path is refused (the browser must never get a Garmin token).
+ */
+async function storedKeyProxy(request, upstream, search, accept, headers, fetchImpl, env, deps) {
+  if (request.method !== "GET" || upstream === GARMIN_TOKEN_PATH) return jsonResponse({ error: "not_found" }, 404, headers);
+  const keyDeps = { ...deps, fetchImpl };
+  let uid, minted;
+  try {
+    requireConfig(env);
+    uid = await authenticate(request, env, keyDeps);
+    await rateLimit(env, uid);
+    minted = await getGarminToken(env, uid, keyDeps);
+  } catch (err) {
+    // Deliberately not logged: it could carry a key or a token.
+    if (err instanceof GarminKeyError) return jsonResponse({ error: err.code }, err.status, headers);
+    return jsonResponse({ error: "server_error" }, 500, headers);
+  }
+  const call = (token) => {
+    const fwd = { authorization: `Bearer ${token}` };
+    if (accept) fwd.accept = accept;
+    return forward(upstream, search, "GET", fwd, accept, fetchImpl);
+  };
+  let res;
+  try {
+    res = await call(minted.token);
+    // A cached token Garmin no longer accepts: mint a fresh one once and retry.
+    if (res.status === 401 && minted.cached) {
+      try { await res.body?.cancel(); } catch { /* ignore */ }
+      await forgetToken(env, uid);
+      minted = await getGarminToken(env, uid, keyDeps, { fresh: true });
+      res = await call(minted.token);
+    }
+  } catch (err) {
+    if (err instanceof GarminKeyError) return jsonResponse({ error: err.code }, err.status, headers);
+    // Deliberately no details: they could echo the request.
+    return jsonResponse({ error: "garmin_unavailable" }, 502, headers);
+  }
+  return toClient(res, headers);
 }
 
 const isRedirect = (status) => status >= 300 && status < 400;

@@ -160,3 +160,82 @@ The profile's **Find your race** search reads upcoming races from `/races`. The 
 - **Screening before the model:** hidden characters are stripped. Common injection patterns get a canned reply without a model call. These include instruction overrides, requests for the system prompt, DAN/jailbreak/developer mode, persona swaps, fake chat-template tokens, and long encoded payloads.
 - **Leak check after the model:** a reply that contains the prompt's canary marker or its section headings is replaced with the refusal.
 - **Limits:** these layers lower the risk but can't guarantee it. Cleverly reworded attacks rely on the model following the prompt. `test/guardrails.test.js` lists the attacks covered and the normal training messages that must not be blocked.
+
+## Garmin keys per account (`/garmin-key`)
+
+A signed-in athlete's Garmin Personal API key is stored once, encrypted on the Worker. Every device they sign in on can then sync without pasting it again. Browsers never hold the key or a Garmin token.
+
+### Endpoints
+
+The app authenticates with `Authorization: Firebase <Firebase ID token>`. Origins and CORS work as on `/garmin`. The preflight allows `GET, PUT, DELETE` with the `Authorization` and `Content-Type` headers.
+
+| Request | Reply |
+| --- | --- |
+| `GET /garmin-key` | `200 {connected:true, last4, savedAt}` or `200 {connected:false}` |
+| `PUT /garmin-key` with `{"apiKey": "..."}` | The Worker exchanges the key with Garmin first and stores it only if that succeeds: `200 {connected:true, last4, savedAt}`. Garmin refusing the key (401/403) is `422`; a missing or oversized key (over 512 characters) is `400` |
+| `DELETE /garmin-key` | Removes the key and the cached Garmin token: `200 {connected:false}` |
+| `GET /garmin/<allow-listed path>` with `Authorization: Firebase …` | Stored-key mode. The Worker gets a Garmin token from the stored key and forwards with `Authorization: Bearer <garmin token>`. The Firebase token never goes upstream. If Garmin returns 401 for a cached token, the Worker mints a new one and retries once. The token-exchange path is refused in this mode |
+
+Errors are JSON `{error}`:
+
+- `401 invalid_token`: the Firebase token is missing, invalid or expired.
+- `404 no_garmin_key`: no key is stored (proxy only).
+- `422 garmin_key_rejected`: Garmin rejected the key.
+- `429 rate_limited`: too many requests.
+- `502 garmin_unavailable`: Garmin can't be reached.
+- `503 not_configured`: `GARMIN_KEY_SECRET` or `GARMIN_KV` is missing. The Worker never falls back to storing plaintext.
+- `500 garmin_key_unreadable`: the stored key can't be decrypted, for example after the secret changed. Saving the key again fixes it.
+
+The key itself is never returned, logged or included in an error. The existing `Bearer <garmin jwt>` and `ApiKey <key>` modes on `/garmin` still pass straight through for run_bro's web build.
+
+### How it's stored
+
+- **KV binding.** `GARMIN_KV` is a second binding to the same namespace as `RACES`. Every key it writes starts with `garmin:`.
+- **`garmin:key:<uid>`.** `{v:1, iv, ct, last4, savedAt}`, where `ct` is the API key encrypted with AES-GCM-256, a random 12-byte IV, and the uid as additional authenticated data.
+- **`garmin:token:<uid>`.** The minted Garmin JWT, encrypted the same way with `<uid>:token` as the AAD. It expires after `exp − now − 3600` seconds (minimum 60).
+- **The AES key.** It's derived from `GARMIN_KEY_SECRET` with HKDF-SHA256, salt `cyclical-garmin-key-salt-v1` and info `cyclical-garmin-key-v1`. The salt and info are part of the stored format: changing either one, or the secret, makes every stored key unreadable, and each athlete would have to paste their key again.
+
+### Firebase ID tokens
+
+`src/firebaseAuth.js` verifies the token with WebCrypto:
+
+- **Algorithm.** RS256 only.
+- **Keys.** Google's `securetoken` keys, matched on `kid` and cached for their `Cache-Control` max-age.
+- **Claims.** `aud` must be `FIREBASE_PROJECT_ID`, and `iss` must be `https://securetoken.google.com/<project>`. `exp` must be in the future; `iat` and `auth_time` must not be (300 s skew allowed). `sub` (the uid) must be 1–128 characters.
+
+### Setup
+
+1. Generate the encryption secret, base64 of 32 random bytes. Keep a copy somewhere safe, because losing it makes the stored keys unreadable:
+
+   ```bash
+   openssl rand -base64 32 | npx wrangler secret put GARMIN_KEY_SECRET
+   ```
+
+2. Deploy (`npx wrangler deploy`). The rate limiter `GARMIN_LIMITER` (namespace `3001`, 150 requests a minute per account, applied to `PUT /garmin-key` and stored-key proxy requests) is **new**. Namespace ids must be unique within the Cloudflare account, so make sure nothing else uses `3001`.
+
+### Local development
+
+Add the secret to `.dev.vars` (gitignored):
+
+```bash
+printf "\nGARMIN_KEY_SECRET=%s\n" "$(openssl rand -base64 32)" >> .dev.vars
+```
+
+`wrangler dev` simulates KV and the rate limiter locally. With the real project, the app's signed-in tokens are verified against Google's keys as in production.
+
+To test against the Firebase Auth emulator, run with a `demo-` project and the emulator flag. The emulator's unsigned tokens (`alg: none`) are accepted only when **both** are set, and the claim checks still apply:
+
+```bash
+../../lunch-uncle/node_modules/.bin/wrangler dev --port 8788 --ip 127.0.0.1 --var FIREBASE_PROJECT_ID:demo-cyclical --var FIREBASE_AUTH_EMULATOR:1
+```
+
+Never put `FIREBASE_AUTH_EMULATOR` in `wrangler.toml`. `test/firebaseAuth.test.js` checks that the shipped vars keep the bypass off.
+
+### Tests
+
+`test/firebaseAuth.test.js` and `test/garminKeys.test.js` cover the following, using a generated RSA key, a stubbed key set, an in-memory KV and a fake Garmin:
+
+- Each token rejection, and the emulator bypass.
+- Encryption, including AAD mismatches and tampering.
+- `PUT`, `GET` and `DELETE`.
+- The stored-key proxy: token caching, re-minting, 404, 422, 503 and 429.

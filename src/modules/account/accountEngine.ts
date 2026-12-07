@@ -371,10 +371,18 @@ export class AccountEngine {
     this.dialog?.show();
   }
 
+  /** The signed-in user's Firebase ID token, or null when signed out. Never stored or logged. */
+  async getIdToken(forceRefresh = false): Promise<string | null> {
+    const u = this.user;
+    if (!u) return null;
+    return u.getIdToken(forceRefresh);
+  }
+
   service(): AccountService {
     return {
       changed: (kind) => this.changed(kind),
       open: () => this.openDialog(),
+      getIdToken: (forceRefresh) => this.getIdToken(forceRefresh),
     };
   }
 }

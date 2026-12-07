@@ -3,9 +3,9 @@ import {
   mapBodyBattery, mapDailySummaries, mapDisplayName, mapGarminActivity, mapHrv, mapHrZones, mapProfileAge, mapSleep,
   mapType, mapVo2, mergeWellness, num, parseGarminLocal,
 } from "./garminMapper.ts";
-import { garminProxyBase } from "./config.ts";
+import { garminKeyUrl, garminProxyBase } from "./config.ts";
 import { buildQuery } from "./garminApi.ts";
-import { jwtExpiration, maskApiKey } from "./garminAuth.ts";
+import { maskApiKey } from "./garminAuth.ts";
 
 describe("mapType", () => {
   it("maps Garmin type keys to activity types", () => {
@@ -149,12 +149,14 @@ describe("HR zones and profile", () => {
 describe("auth and api helpers", () => {
   it("masks keys", () => {
     expect(maskApiKey(null)).toBe("");
+    expect(maskApiKey("3456")).toBe("••••••••3456");
     expect(maskApiKey("abcdef123456")).toBe("••••••••3456");
   });
-  it("reads a JWT exp claim", () => {
-    const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
-    expect(jwtExpiration(`${b64({ alg: "none" })}.${b64({ exp: 1_800_000_000 })}.sig`)).toBe(1_800_000_000);
-    expect(() => jwtExpiration("not-a-jwt")).toThrow(/without an expiry/);
+  it("derives the /garmin-key URL next to the proxy", () => {
+    expect(garminKeyUrl({ GARMIN_PROXY_URL: "", COACH_URL: "https://coach.example.workers.dev/chat" })).toBe("https://coach.example.workers.dev/garmin-key");
+    expect(garminKeyUrl({ GARMIN_PROXY_URL: "https://p.example/garmin/", COACH_URL: "" })).toBe("https://p.example/garmin-key");
+    expect(garminKeyUrl({ GARMIN_PROXY_URL: "https://p.example/proxy", COACH_URL: "" })).toBe("https://p.example/garmin-key");
+    expect(garminKeyUrl({ GARMIN_PROXY_URL: "", COACH_URL: "" })).toBe("");
   });
   it("builds queries without empty values", () => {
     expect(buildQuery({ start: 0, limit: 100, startDate: "2026-01-01", endDate: undefined, x: "" })).toBe("start=0&limit=100&startDate=2026-01-01");

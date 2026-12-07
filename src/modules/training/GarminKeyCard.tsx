@@ -1,10 +1,11 @@
 // Garmin Personal API key: paste, verify, masked display, sync and remove. Rendered in the account
-// dialog's profile section (signed in only). The key is kept in this browser's localStorage only —
-// never Firestore or the coach.
+// dialog's profile section (signed in only). The key is saved to the account, encrypted on the
+// coach Worker (/garmin-key); this browser only ever sees its last 4 characters.
 import { useEffect, useId, useState } from "react";
 import type { FormEvent } from "react";
 import { useAppState } from "../../app/store.ts";
 import { connectGarmin, disconnectGarmin, initGarmin, lastSyncLabel, syncGarmin } from "./garminSync.ts";
+import { OUTDATED_MESSAGE } from "../../services/garmin/garminAuth.ts";
 import { useTrainingData } from "./hooks.ts";
 import "./training.css";
 
@@ -16,7 +17,7 @@ export function GarminKeyCard({ compact = false }: { compact?: boolean }) {
   const syncing = useAppState((s) => s.garmin.syncing);
   const error = useAppState((s) => s.garmin.error);
   const lastSync = useAppState((s) => s.garmin.lastSync);
-  const { maskedKey, connecting, athleteName, configured, progress } = useTrainingData();
+  const { maskedKey, connecting, removing, athleteName, configured, progress, serverOutdated } = useTrainingData();
   const [key, setKey] = useState("");
   const inputId = useId();
 
@@ -27,7 +28,8 @@ export function GarminKeyCard({ compact = false }: { compact?: boolean }) {
     if (ok) setKey("");
   };
   const onRemove = () => {
-    if (window.confirm("Remove your Garmin key and the Garmin data synced to this browser?")) disconnectGarmin();
+    if (removing) return;
+    if (window.confirm("Remove your Garmin key from your account? Garmin sync stops on every device.")) void disconnectGarmin();
   };
 
   return (
@@ -35,6 +37,8 @@ export function GarminKeyCard({ compact = false }: { compact?: boolean }) {
       {!compact && <h3>Garmin Connect</h3>}
       {!configured ? (
         <p className="hint">Garmin sync isn't configured on this site (it needs the coach server as a Garmin proxy).</p>
+      ) : serverOutdated ? (
+        <p className="hint" role="status">{OUTDATED_MESSAGE}.</p>
       ) : connected ? (
         <>
           <p className="hint">
@@ -43,7 +47,7 @@ export function GarminKeyCard({ compact = false }: { compact?: boolean }) {
           </p>
           <div className="row">
             <button type="button" className="secondary" onClick={() => void syncGarmin()} disabled={syncing}>{syncing ? "Syncing…" : "Sync now"}</button>
-            <button type="button" className="link-btn" onClick={onRemove}>Remove key</button>
+            <button type="button" className="link-btn" onClick={onRemove} disabled={removing}>{removing ? "Removing…" : "Remove key"}</button>
           </div>
         </>
       ) : (
@@ -63,7 +67,7 @@ export function GarminKeyCard({ compact = false }: { compact?: boolean }) {
           </div>
           <p className="hint">
             Create a key in <a href={GARMIN_KEY_HELP_URL} target="_blank" rel="noopener noreferrer">Garmin Connect → Settings → Personal API</a>.
-            {" "}Garmin's Personal API is for your own data only. Your key stays in this browser, under this account (it isn't uploaded to your account, so add it again on another device). Garmin requests pass through Cyclical's coach server, which doesn't store them.
+            {" "}Garmin's Personal API is for your own data only. Saved to your account, encrypted on Cyclical's server, so it works on every device you sign in on. Synced activities and health data are downloaded on each device.
           </p>
         </form>
       )}

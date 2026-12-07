@@ -16,6 +16,7 @@ export const STORAGE_KEYS = {
   ridePrefs: "ridePrefs",
   // New in the rebuild (training module). Garmin data stays in this browser only: never Firestore.
   /** The Garmin Personal API key the user pasted. */
+  /** Legacy (before keys moved to the account): read only to migrate an old browser key. */
   garminApiKey: "garmin:apiKey",
   /** JSON { accessToken, expiresAt }: the short-lived bearer token minted from the key. */
   garminToken: "garmin:token",

@@ -229,7 +229,7 @@ The rebuild is served from the same origin, so existing users' data carries over
 
 New keys in the rebuild (all browser-only, never synced to Firestore):
 
-- `garmin:apiKey`, `garmin:token`, `garmin:wellness:v1`, `garmin:activities:v1`, `garmin:lastSync`, `garmin:cursor`, `garmin:athlete`, `garmin:hrZones:v1`, `garmin:profile:v1`
+- `garmin:keyStatus` (cached connected/last4), `garmin:wellness:v1`, `garmin:activities:v1`, `garmin:lastSync`, `garmin:cursor`, `garmin:athlete`, `garmin:hrZones:v1`, `garmin:profile:v1` (all suffixed `:<uid>`); `garmin:apiKey` and `garmin:token` are legacy, read only to move an old browser key to the account
 - `collapse:trainingCard`
 - `readinessHint:dismissed` (the planner's readiness suggestion, dismissed for a day)
 
@@ -250,7 +250,7 @@ Deploying is handled by `.github/workflows/pages.yml`: `npm ci`, `npm test`, the
 ## Integration notes
 
 - **Readiness suggestion in the planner.** `src/modules/planner/ReadinessHint.tsx` shows `useReadinessSuggestion()` in the Training target card. It never changes the target on its own: **Use** applies the distance and gain, **Dismiss** hides it for the day (Singapore date, per mode and readiness level). A flat suggestion applies elevation 0, which also means the builder adds no climb.
-- **Garmin key.** `GarminKeyCard` appears only in the account dialog's signed-in Profile section; the key stays in localStorage, scoped to the account.
+- **Garmin key.** `GarminKeyCard` appears only in the account dialog's signed-in Profile section. The key is stored per account on the coach Worker (`/garmin-key`, AES-GCM in KV, see `coach-worker/README.md`); browsers send `Authorization: Firebase <ID token>` and never hold the key or a Garmin token. `garminSync` only calls `/garmin` after `/garmin-key` has answered in the session, so an older Worker never receives the Firebase token on its passthrough.
 - **Coach context.** Training registers a coach context provider (`registerCoachContextProvider`), sent as `context.training`. The coach does not also call `TrainingService.coachSummary()`.
 
 ## Panel sections (added after the port)

@@ -466,6 +466,12 @@ export interface AccountService {
   /** Something synced changed locally: debounce and save it (app.js onUserDataChange()). */
   changed(kind: "coach" | "home"): void;
   open(): void;
+  /**
+   * The signed-in user's Firebase ID token (null when signed out). Pass forceRefresh after a 401.
+   * Used to authenticate to the coach Worker's /garmin-key and /garmin routes; never stored or logged.
+   * Optional so test doubles needn't provide it; the real account service always does.
+   */
+  getIdToken?(forceRefresh?: boolean): Promise<string | null>;
 }
 
 export interface TrainingService {

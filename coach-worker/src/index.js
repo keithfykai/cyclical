@@ -8,6 +8,7 @@ import { telegramWebhook, telegramSetup, runDaily } from "./telegram/bot.js";
 import { racesResponse, refreshRaces } from "./races.js";
 import { REFUSAL, cleanMessages, detectInjection, leaksPrompt, userText } from "./guardrails.js";
 import { handleGarmin } from "./garmin.js";
+import { handleGarminKey } from "./garminKeys.js";
 
 // Same provider as lunch-uncle: OpenCode Go's OpenAI-compatible endpoint.
 const LLM_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
@@ -25,7 +26,9 @@ export default {
     const cors = corsHeaders(request.headers.get("origin"), env.ALLOWED_ORIGINS);
     const { pathname } = new URL(request.url);
     // Garmin Personal API passthrough (allow-listed paths only; handles its own preflight).
-    if (pathname === "/garmin" || pathname.startsWith("/garmin/")) return handleGarmin(request, cors);
+    // The signed-in account's Garmin key, stored encrypted on the Worker (handles its own preflight).
+    if (pathname === "/garmin-key") return handleGarminKey(request, env, cors);
+    if (pathname === "/garmin" || pathname.startsWith("/garmin/")) return handleGarmin(request, cors, fetch, env);
     if (request.method === "OPTIONS") return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
     if (pathname === "/incidents" && request.method === "GET") return incidents(request, env, cors);
     // Upcoming races for the profile's race picker: public facts, so any page may read them.

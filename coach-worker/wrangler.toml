@@ -6,7 +6,7 @@ compatibility_date = "2025-08-01"
 
 [vars]
 # Pages allowed to call the coach, comma-separated origins (scheme + host + port, no path).
-ALLOWED_ORIGINS = "https://keithfykai.github.io,https://cyclical-ten.vercel.app,http://localhost:8765,http://127.0.0.1:8765,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081"
+ALLOWED_ORIGINS = "https://keithfykai.github.io,https://cyclical-ten.vercel.app,http://localhost:8765,http://127.0.0.1:8765,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081,http://localhost:5174,http://127.0.0.1:5174"
 # Telegram coach (src/telegram/): the site linked from each message, and the Firebase project.
 APP_URL = "https://keithfykai.github.io/cyclical/app.html"
 FIREBASE_PROJECT_ID = "cyclical-85940"
@@ -22,6 +22,19 @@ simple = { limit = 20, period = 60 }
 binding = "RACES"
 id = "00062a28550e4471a14189a9979e722a"
 
+# Per-account Garmin keys and cached Garmin tokens (src/garminKeys.js), encrypted with the
+# GARMIN_KEY_SECRET secret. Same namespace as RACES; every key it writes starts with "garmin:".
+[[kv_namespaces]]
+binding = "GARMIN_KV"
+id = "00062a28550e4471a14189a9979e722a"
+
+# Per-account limit on saving a Garmin key and on stored-key /garmin requests: 150 a minute
+# (a first full sync makes about 60 calls; this leaves room for retries and a second device).
+[[ratelimits]]
+name = "GARMIN_LIMITER"
+namespace_id = "3001"
+simple = { limit = 150, period = 60 }
+
 # The OPENCODE_API_KEY secret is set with `wrangler secret put OPENCODE_API_KEY` for deploys
 # and in the gitignored .dev.vars file for local development. Never put it in this file.
 
@@ -33,6 +46,11 @@ crons = ["30 21 * * *"]
 #   TELEGRAM_BOT_TOKEN       from @BotFather
 #   TELEGRAM_WEBHOOK_SECRET  a random string; Telegram echoes it in X-Telegram-Bot-Api-Secret-Token
 #   GOOGLE_SERVICE_ACCOUNT   the JSON key of a service account with the "Cloud Datastore User" role
+
+# Stored Garmin keys (GET/PUT/DELETE /garmin-key), off (503) until this secret is set:
+#   GARMIN_KEY_SECRET        base64 of >= 32 random bytes:
+#                            openssl rand -base64 32 | npx wrangler secret put GARMIN_KEY_SECRET
+# Never set FIREBASE_AUTH_EMULATOR here: it is for `wrangler dev` with a demo- project only.
 
 # Live session traffic incidents (GET /incidents), off until this secret is set:
 #   LTA_ACCOUNT_KEY          a free LTA DataMall account key (datamall.lta.gov.sg)

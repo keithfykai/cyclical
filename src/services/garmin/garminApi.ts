@@ -8,16 +8,27 @@
  * fields we read and mark them optional; the mapper tolerates any of them being missing.
  *
  * Not ported (the proxy's allow-list doesn't include it): fetchActivity (/activity-service).
+ *
+ * Auth: the Worker holds the account's encrypted key and mints the Garmin token; this browser only
+ * sends its Firebase ID token (see garminAuth.ts).
  */
-import { getValidAccessToken, requireProxy } from "./garminAuth.ts";
+import { authedFetch, GarminAuthError, isIdTokenRefused, readJsonObject, requireProxy } from "./garminAuth.ts";
+import type { GarminErrorCode } from "./garminAuth.ts";
 
 export class GarminApiError extends Error {
   readonly status: number | undefined;
-  constructor(message: string, status?: number) {
+  readonly code: GarminErrorCode | undefined;
+  constructor(message: string, status?: number, code?: GarminErrorCode) {
     super(message);
     this.name = "GarminApiError";
     this.status = status;
+    this.code = code;
   }
+}
+
+/** The account has no Garmin key on the Worker (404 {error:"no_garmin_key"}): not connected. */
+export function isNoGarminKey(e: unknown): boolean {
+  return e instanceof GarminApiError && e.code === "no_garmin_key";
 }
 
 type Params = Record<string, string | number | undefined>;
@@ -32,26 +43,35 @@ export function buildQuery(params?: Params): string {
 }
 
 /**
- * Authenticated GET. Re-exchanges the API key once on 401 and surfaces 429 as a friendly error.
+ * Authenticated GET through the Worker, which adds the Garmin token from the account's stored key.
+ * Sends `Authorization: Firebase <ID token>` (retried once with a fresh ID token on 401). A 404
+ * whose JSON says no_garmin_key means the account has no key; any other 404 is Garmin's own.
  */
-async function request(path: string, options: { params?: Params; accept?: string } = {}, retried = false): Promise<Response> {
-  const token = await getValidAccessToken({ forceRefresh: retried });
-  if (!token) throw new GarminApiError("Add your Garmin API key in your account to sync.");
-
+async function request(path: string, options: { params?: Params; accept?: string } = {}): Promise<Response> {
   const { params, accept = "application/json" } = options;
   const query = buildQuery(params);
-  const url = `${requireProxy()}${path}${query ? `?${query}` : ""}`;
-
   let resp: Response;
   try {
-    resp = await fetch(url, { headers: { Accept: accept, Authorization: `Bearer ${token}` } });
-  } catch {
+    const url = `${requireProxy()}${path}${query ? `?${query}` : ""}`;
+    resp = await authedFetch(url, { headers: { Accept: accept } });
+  } catch (e) {
+    if (e instanceof GarminAuthError) throw new GarminApiError(e.message, e.status, e.code);
     throw new GarminApiError("Could not reach Garmin. Check your connection.");
   }
 
-  // Token may have been revoked early — re-exchange the key once.
-  if (resp.status === 401 && !retried) return request(path, options, true);
-  if (resp.status === 429) throw new GarminApiError("Garmin is rate-limiting requests. Try again in a few minutes.", 429);
+  if (resp.status === 404) {
+    const body = await readJsonObject(resp.clone());
+    if (body?.error === "no_garmin_key") throw new GarminApiError("Garmin isn't connected to your account.", 404, "no_garmin_key");
+  }
+  if (resp.status === 401) {
+    // The Worker's own 401 is JSON {error:"invalid_token"}; any other 401 is Garmin refusing the
+    // token the Worker just minted from the saved key.
+    if (await isIdTokenRefused(resp)) throw new GarminApiError("Your sign-in has expired. Sign out and in again to sync Garmin.", 401, "unauthorized");
+    throw new GarminApiError("Garmin refused your saved API key. Remove it and add a new one.", 401, "rejected");
+  }
+  if (resp.status === 422) throw new GarminApiError("Garmin rejected your saved API key. Remove it and add a new one.", 422, "rejected");
+  if (resp.status === 429) throw new GarminApiError("Garmin is rate-limiting requests. Try again in a few minutes.", 429, "rate_limited");
+  if (resp.status === 503) throw new GarminApiError("Garmin sync isn't set up on the coach server yet.", 503, "unavailable");
   if (!resp.ok) throw new GarminApiError(`Garmin API ${resp.status} on ${path}`, resp.status);
   return resp;
 }

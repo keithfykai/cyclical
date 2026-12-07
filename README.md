@@ -42,7 +42,7 @@ Open http://localhost:5173/ for the landing page, or http://localhost:5173/app.h
 - **Routes** (top bar): the route builder for rides and runs, the pool finder for swims, your routes, Getting home, Weather and Map layers. Clicking the map sets a start or finish only while Routes is open. The coach's "Build this route" opens it.
 - **Training** (top bar): readiness, load, trends, VO2 max, PRs and race predictions.
 - **Info** (top bar): data sources and credits.
-- **Profile** (the account dialog, signed in): your home address (used by Getting home; it syncs to your account) and your Garmin Personal API key. Garmin is only offered to signed-in accounts. The key and Garmin data stay in this browser, filed under the account: signing out hides them, signing back in brings them back, and another account on the same browser never sees them.
+- **Profile** (the account dialog, signed in): your home address (used by Getting home; it syncs to your account) and your Garmin Personal API key. Garmin is only offered to signed-in accounts. The key is saved once to your account, encrypted on the coach Worker, so every device you sign in on can sync without entering it again. The synced Garmin data is downloaded on each device and filed under the account: signing out hides it, signing back in brings it back, and another account on the same browser never sees it.
 
 ## Commands
 
@@ -74,7 +74,8 @@ npx wrangler secret put OPENCODE_API_KEY
 npx wrangler deploy
 ```
 
-- **Garmin proxy route.** `coach-worker/src/garmin.js` serves `/garmin/*` and is hooked into `src/index.js`. It only exists after you deploy the Worker again. It forwards an allow-list of Garmin Personal API paths to `personal.connectapi.garmin.com`: the token exchange (POST only), 8 data endpoints and the activity-file download `/download-service/files/activity/{id}` (GET only). It rejects encoded or traversal paths and sends only the `Authorization` and `Accept` headers upstream. It never passes a redirect to the browser; for activity files only, it follows one redirect itself if it stays on https garmin.com, without the bearer token, never logs or stores the key or token, and answers only origins in `ALLOWED_ORIGINS`. It has no rate limiter of its own.
+- **Garmin proxy route.** `coach-worker/src/garmin.js` serves `/garmin/*` and is hooked into `src/index.js`. It only exists after you deploy the Worker again. It forwards an allow-list of Garmin Personal API paths to `personal.connectapi.garmin.com`: the token exchange (POST only), 8 data endpoints and the activity-file download `/download-service/files/activity/{id}` (GET only). It rejects encoded or traversal paths and sends only the `Authorization` and `Accept` headers upstream. It never passes a redirect to the browser; for activity files only, it follows one redirect itself if it stays on https garmin.com, without the bearer token, never logs the key or token, and answers only origins in `ALLOWED_ORIGINS`. The web app calls it with `Authorization: Firebase <ID token>`: the Worker verifies the token, decrypts that account's stored key, mints (and caches, encrypted) the Garmin token and sends only that upstream. `Bearer` and `ApiKey` requests still pass straight through.
+- **Garmin key route.** `/garmin-key` (GET, PUT, DELETE, `Authorization: Firebase <ID token>`) stores the user's Garmin Personal API key per account, AES-GCM encrypted in the `GARMIN_KV` namespace with the `GARMIN_KEY_SECRET` Worker secret. PUT checks the key with Garmin before saving; the key is never returned or logged, only its last 4 characters. An app talking to an older Worker shows "Garmin sync needs the latest coach server" in the Garmin section until you redeploy.
 - **Allowed origins.** `ALLOWED_ORIGINS` in `wrangler.toml` lists the sites that may call the Worker. It includes the Vite dev origin (`http://localhost:5173` and `http://127.0.0.1:5173`). Add any other origin you serve the site from, then deploy.
 - **Local Worker:** put `OPENCODE_API_KEY=...` in the gitignored `coach-worker/.dev.vars`, run `npx wrangler dev --port 8788 --ip 127.0.0.1`, and set `VITE_COACH_URL=http://127.0.0.1:8788/chat`.
 
@@ -230,10 +231,10 @@ New in the rebuild. The **Training** button at the top right of the map (beside 
 ### Connect Garmin (Personal API key)
 
 1. In Garmin Connect, open **Settings → Personal API** (https://connect.garmin.com/app/settings/personalApiToken) and create a key. Garmin's Personal API is for your own data only.
-2. Paste the key into the Training card, or into the **Sign in** dialog, which has the same Garmin section. You don't need to be signed in.
-3. The app checks the key with Garmin, then syncs: 2 years of activities on the first sync, then incrementally, plus 90 days of wellness (HRV, resting HR, sleep, Body Battery, stress, VO2 max), HR zones and your birth year. It syncs again when the data is over 15 minutes old, on load and when you come back to the tab. **Sync now** and **Remove key** are in the same section.
+2. Sign in, then paste the key into the Garmin section of your Profile (the account dialog). It is saved to your account, encrypted on Cyclical's server, so it works on every device you sign in on.
+3. The coach server checks the key with Garmin before saving it, then the app syncs: 2 years of activities on the first sync, then incrementally, plus 90 days of wellness (HRV, resting HR, sleep, Body Battery, stress, VO2 max), HR zones and your birth year. It syncs again when the data is over 15 minutes old, on load and when you come back to the tab. **Sync now** and **Remove key** are in the same section. **Remove key** deletes the key from your account (Garmin sync stops on every device) and clears the Garmin data from that browser.
 
-The key and the synced data stay in this browser: localStorage (`garmin:*` keys), plus IndexedDB (`cyclical-garmin`) for splits and GPS tracks. They are never sent to Firestore or to the coach. The key is exchanged for a short-lived token, and every Garmin call goes through the Worker's `/garmin` proxy, because Garmin doesn't allow browser cross-origin calls. The proxy doesn't store anything.
+The key lives only on the coach Worker, encrypted (AES-GCM) under your account; browsers never hold the key or the Garmin token, and the key never goes to Firestore or the AI coach. Every Garmin call goes through the Worker's `/garmin` proxy (Garmin doesn't allow browser cross-origin calls), authenticated with your Firebase sign-in; the Worker swaps in a short-lived Garmin token minted from your key. The synced data is downloaded on each device: localStorage (`garmin:*` keys, per account), plus IndexedDB (`cyclical-garmin:<uid>`) for splits and GPS tracks. A key an older version left in this browser is moved to your account the next time you sign in, then deleted from the browser.
 
 ### What the Training card shows
 
@@ -253,7 +254,7 @@ With readiness available, the Training target card shows a suggestion such as "R
 
 The **Sign in** button beside **AI Coach** signs you in with **Google** or with **email and password**. It also handles creating an account and resetting a forgotten password.
 
-Signed in, your data is stored in Cloud Firestore and follows you to other devices. That covers the coach profile, the latest plan, the coach chat and your home. Garmin data is not synced.
+Signed in, your data is stored in Cloud Firestore and follows you to other devices. That covers the coach profile, the latest plan, the coach chat and your home. Your Garmin key is saved to your account too (encrypted on the coach Worker, not in Firestore); the Garmin data itself is not synced, each device downloads it from Garmin.
 
 | Where | What |
 |---|---|
