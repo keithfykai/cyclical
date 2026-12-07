@@ -611,3 +611,21 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
   .coach-btn { padding: 7px 10px 7px 8px; font-size: 13px; gap: 4px; }
   .account-btn { padding: 7px 10px; font-size: 13px; }
 }
+
+/* ---------- Panel sections (Activities by default; Routes, Training, Info from the top bar) ---------- */
+.view { display: contents; }
+.view[hidden] { display: none; }
+.view-head { display: flex; align-items: baseline; gap: 12px; }
+.view-head h2 { margin: 0; font-size: 18px; }
+.view-btn { display: inline-flex; align-items: center; gap: 6px; }
+.view-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.view-btn[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+@media (max-width: 560px) {
+  /* Six buttons on a phone: the section buttons become icons (their names stay as labels). */
+  .view-btn { padding: 8px; }
+  .view-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .view-btn svg { width: 18px; height: 18px; }
+}
+.auth-profile { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 6px 0; padding: 14px 0; }
+.auth-profile h3 { margin: 0; font-size: 16px; }
+.home-saved p { margin: 0; }

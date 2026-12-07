@@ -1,8 +1,12 @@
-// The planner page (app.html) layout. Owned by the scaffold. It renders the original skeleton
+// The app page (app.html) layout. The side panel shows one section at a time (Activities by
+// default; Routes, Training and Info from the top bar). Owned by the scaffold. It renders the original skeleton
 // (side panel + map) with layout slots, and mounts each module's top-level component exactly once;
 // modules render their markup into their slots (see slots.tsx and ARCHITECTURE.md).
 import { SlotProvider, SlotTarget } from "./slots.tsx";
 import { useAppState } from "./store.ts";
+import { openView } from "./views.ts";
+import type { ReactNode } from "react";
+import type { PanelView } from "./types.ts";
 import { Card } from "../shared/Card.tsx";
 import { ThemeToggle } from "../theme/ThemeToggle.tsx";
 import { Credits } from "./Credits.tsx";
@@ -26,7 +30,7 @@ function Brand() {
         </svg>
         <div>
           <h1>Cyclical</h1>
-          <p>Ride and run training routes across Singapore</p>
+          <p>Your rides, runs and swims, and routes across Singapore</p>
         </div>
       </a>
     </header>
@@ -47,19 +51,79 @@ function ResultsCard() {
   );
 }
 
+const VIEWS: { key: Exclude<PanelView, "activities">; label: string; title: string; icon: string }[] = [
+  { key: "routes", label: "Routes", title: "Route builder, pools, weather and map layers", icon: "M4 19c3-6 5 1 8-5s5 1 8-5M5 19a1.5 1.5 0 1 0 0-.01M19 6a1.5 1.5 0 1 0 0-.01" },
+  { key: "training", label: "Training", title: "Readiness, training load and trends", icon: "M3 17l5-6 4 3 6-8 3 3" },
+  { key: "info", label: "Info", title: "Data sources and credits", icon: "M12 11v6M12 7.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" },
+];
+
+/** Top-bar buttons that switch the side panel. Pressing the open one goes back to Activities. */
+function ViewButtons() {
+  const view = useAppState((s) => s.view);
+  return (
+    <>
+      {VIEWS.map((v) => (
+        <button
+          key={v.key} type="button" className="account-btn view-btn" id={`${v.key}Btn`} aria-label={v.label}
+          aria-pressed={view === v.key} title={v.title} aria-controls="panel"
+          onClick={() => openView(view === v.key ? "activities" : v.key)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={v.icon} /></svg>
+          <span>{v.label}</span>
+        </button>
+      ))}
+    </>
+  );
+}
+
+const VIEW_TITLES: Record<PanelView, string> = {
+  activities: "Activities", routes: "Routes", training: "Training", info: "Data and credits",
+};
+
+/** Back to Activities from the other sections. */
+function ViewHeader() {
+  const view = useAppState((s) => s.view);
+  if (view === "activities") return null;
+  return (
+    <div className="view-head">
+      <button type="button" className="link-btn" onClick={() => openView("activities")}>← Activities</button>
+      <h2>{VIEW_TITLES[view]}</h2>
+    </div>
+  );
+}
+
+/**
+ * One section of the side panel. Every section stays mounted (hidden when not shown) so the
+ * modules keep their state and map layers when you switch.
+ */
+function View({ name, children }: { name: PanelView; children: ReactNode }) {
+  const view = useAppState((s) => s.view);
+  return <div className="view" data-view={name} hidden={view !== name}>{children}</div>;
+}
+
 export function AppShell() {
   return (
     <SlotProvider>
-      <aside className="panel" aria-label="Route builder">
+      <aside className="panel" id="panel" aria-label="Cyclical">
         <Brand />
-        <SlotTarget name="planner.form" />
-        <SlotTarget name="planner.pools" />
-        <ResultsCard />
-        <SlotTarget name="training.panel" />
-        <SlotTarget name="conditions.home" />
-        <SlotTarget name="conditions.weather" />
-        <SlotTarget name="planner.layers" />
-        <Credits />
+        <ViewHeader />
+        <View name="activities">
+          <SlotTarget name="activities.feed" />
+        </View>
+        <View name="routes">
+          <SlotTarget name="planner.form" />
+          <SlotTarget name="planner.pools" />
+          <ResultsCard />
+          <SlotTarget name="conditions.home" />
+          <SlotTarget name="conditions.weather" />
+          <SlotTarget name="planner.layers" />
+        </View>
+        <View name="training">
+          <SlotTarget name="training.panel" />
+        </View>
+        <View name="info">
+          <Credits />
+        </View>
       </aside>
 
       <main className="map-wrap">
@@ -68,7 +132,7 @@ export function AppShell() {
           <ThemeToggle />
           <SlotTarget name="topbar.account" />
           <SlotTarget name="topbar.coach" />
-          <SlotTarget name="topbar.training" />
+          <ViewButtons />
         </div>
         <SlotTarget name="account.dialog" />
         <SlotTarget name="coach.panel" />

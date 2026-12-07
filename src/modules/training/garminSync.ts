@@ -10,7 +10,7 @@
 import { getAppState, updateSlice } from "../../app/store.ts";
 import type { DailyWellness, GarminState } from "../../app/types.ts";
 import { readJson, readStorage, writeStorage } from "../../shared/storage.ts";
-import { GARMIN_KEYS, garminProxyBase } from "../../services/garmin/config.ts";
+import { GARMIN_KEYS, garminProxyBase, garminScope, setGarminScope } from "../../services/garmin/config.ts";
 import { clearGarminCredentials, loadApiKey, maskApiKey, saveApiKey, verifyApiKey } from "../../services/garmin/garminAuth.ts";
 import {
   fetchAllActivities, fetchBodyBattery, fetchDailySummaries, fetchDailyVo2Max, fetchHeartRateZones,
@@ -85,9 +85,27 @@ function setGarmin(patch: Partial<GarminState>) {
 
 let restored = false;
 
-/** Restore persisted state into the store. Safe to call more than once. */
+/**
+ * Garmin belongs to the signed-in account. Called when the account changes (sign in, sign out,
+ * switch): points storage at that account's keys and reloads, or hides everything when signed out.
+ * Nothing is deleted on sign-out.
+ */
+export function setGarminAccount(uid: string | null): void {
+  if (uid === garminScope() && restored) return;
+  setGarminScope(uid);
+  restored = false;
+  syncing = false;
+  setData({ activities: [], zones: [], garminAge: null, athleteName: null, maskedKey: "", connecting: false, progress: 0, detailIds: [], detailsPending: 0 });
+  setGarmin({ connected: false, syncing: false, lastSync: null, error: null, readiness: null, wellness: [], activities: null });
+  if (uid) {
+    initGarmin();
+    void syncIfStale();
+  }
+}
+
+/** Restore persisted state into the store. Safe to call more than once. No-op when signed out. */
 export function initGarmin(): void {
-  if (restored) return;
+  if (restored || !garminScope()) return;
   restored = true;
   const key = loadApiKey();
   const wellness = readJson<DailyWellness[]>(GARMIN_KEYS.wellness) ?? [];
@@ -123,6 +141,10 @@ const errMsg = (e: unknown, fallback: string) => (e instanceof Error && e.messag
 
 /** Save the API key the user pasted, verify it with Garmin, then run a full sync. */
 export async function connectGarmin(apiKey: string): Promise<boolean> {
+  if (!garminScope()) {
+    setGarmin({ error: "Sign in to connect Garmin." });
+    return false;
+  }
   setData({ connecting: true });
   setGarmin({ error: null });
   try {
@@ -153,9 +175,17 @@ export async function connectGarmin(apiKey: string): Promise<boolean> {
 
 let syncing = false;
 
+/** Thrown when the signed-in account changes during a sync, so nothing lands in the wrong account. */
+class AccountChanged extends Error {}
+function guardScope(scope: string | null): () => void {
+  return () => { if (garminScope() !== scope) throw new AccountChanged(); };
+}
+
 /** Pull activities + wellness (and HR zones) from Garmin and merge them into local state. */
 export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Promise<void> {
-  if (!getAppState().garmin.connected || syncing) return;
+  if (!garminScope() || !getAppState().garmin.connected || syncing) return;
+  const scope = garminScope();
+  const guard = guardScope(scope);
   syncing = true;
   setData({ progress: 0 });
   setGarmin({ syncing: true, error: null });
@@ -167,8 +197,9 @@ export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Pro
     const raw = await fetchAllActivities({
       startDate: isoDate(new Date(fromMs)),
       endDate: isoDate(new Date(now)),
-      onProgress: (n) => setData({ progress: n }),
+      onProgress: (n) => { if (garminScope() === scope) setData({ progress: n }); },
     });
+    guard();
     const incoming = raw.map(mapGarminActivity);
     const merged = new Map(data.activities.map((a) => [a.id, a]));
     for (const a of incoming) merged.set(a.id, a);
@@ -180,20 +211,22 @@ export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Pro
 
     // Wellness failures shouldn't fail the activity sync.
     let wellnessError: string | null = null;
-    await syncWellness().catch((e: unknown) => {
+    await syncWellness(guard).catch((e: unknown) => {
+      if (e instanceof AccountChanged) throw e;
       wellnessError = `Activities synced, but health data failed: ${errMsg(e, String(e))}`;
     });
     // Splits + GPS tracks from the original files. Failures never fail the sync.
-    await enrichDetails(activities, now).catch(() => undefined);
+    await enrichDetails(activities, now, guard).catch((e: unknown) => { if (e instanceof AccountChanged) throw e; });
 
     // HR zones are optional (fallback: profile max HR or 220 − age).
     try {
       const zones = mapHrZones(await fetchHeartRateZones());
+      guard();
       if (zones.length) {
         writeStorage(GARMIN_KEYS.hrZones, JSON.stringify(zones));
         setData({ zones });
       }
-    } catch { /* keep the previous zones */ }
+    } catch (e) { if (e instanceof AccountChanged) throw e; /* else keep the previous zones */ }
 
     const latestStart = activities.reduce((max, a) => (a.startTime > max ? a.startTime : max), cursor ?? 0);
     writeStorage(GARMIN_KEYS.lastSync, String(now));
@@ -201,9 +234,10 @@ export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Pro
     setData({ progress: incoming.length });
     setGarmin({ syncing: false, lastSync: now, error: wellnessError });
   } catch (e) {
+    if (e instanceof AccountChanged) return; // setGarminAccount already reset the state
     setGarmin({ syncing: false, error: errMsg(e, "Garmin sync failed.") });
   } finally {
-    syncing = false;
+    if (garminScope() === scope) syncing = false;
   }
 }
 
@@ -222,8 +256,9 @@ export function detailCandidates(activities: TrainingActivity[], stored: Set<str
     .slice(0, MAX_DETAILS_PER_SYNC);
 }
 
-async function enrichDetails(activities: TrainingActivity[], now: number): Promise<void> {
+async function enrichDetails(activities: TrainingActivity[], now: number, guard: () => void): Promise<void> {
   const stored = await storedDetailIds();
+  guard();
   const queue = detailCandidates(activities, stored, now);
   if (!queue.length) {
     setData({ detailIds: [...stored] });
@@ -236,11 +271,13 @@ async function enrichDetails(activities: TrainingActivity[], now: number): Promi
       const a = queue.shift()!;
       try {
         const details = await fetchActivityDetails(a.id, a.garminId!);
+        guard();
         if (await putActivityDetails(details)) {
           stored.add(a.id);
           setData({ detailIds: [...stored] });
         }
       } catch (e) {
+        if (e instanceof AccountChanged) throw e;
         // One bad file never stops the others; a rate limit stops this round.
         if (e instanceof GarminApiError && e.status === 429) rateLimited = true;
       } finally {
@@ -252,7 +289,7 @@ async function enrichDetails(activities: TrainingActivity[], now: number): Promi
   setData({ detailsPending: 0 });
 }
 
-async function syncWellness(): Promise<void> {
+async function syncWellness(guard: () => void): Promise<void> {
   const end = new Date();
   const chunks: [string, string][] = [];
   for (let back = 0; back < WELLNESS_DAYS; back += WELLNESS_CHUNK_DAYS) {
@@ -275,6 +312,7 @@ async function syncWellness(): Promise<void> {
     }),
   );
 
+  guard();
   const merged = mergeWellness(...results.flat());
   if (!merged.length) return;
   // Keep previously-synced days that weren't re-fetched.

@@ -2,6 +2,7 @@
 // buildRoute can set the mode and target and build in the same tick). Ports app.js setPlace,
 // setPick, clampDistance, updateMinDistance, status, the form submit, selectRoute, setMode,
 // setGymPanel and the coachApi facilities/buildRoute/showPools/showGyms.
+import { openView } from "../../app/views.ts";
 import mapboxgl from "mapbox-gl";
 import * as L from "../../lib/index.ts";
 import type { LngLat } from "../../lib/index.ts";
@@ -63,6 +64,9 @@ export function onMapClick(p: LngLat): void {
     getService("conditions")?.setHome(p);
     return;
   }
+  // Start and finish are picked only while the Routes section is open, so a click on the map
+  // while browsing activities doesn't quietly set a route start.
+  if (s.view !== "routes") return;
   if (s.pick === "end") { setPlace("end", p); setPick(null); }
   else if (s.pick === "start" || !s.start) { setPlace("start", p); setPick(null); }
 }
@@ -273,6 +277,7 @@ function facilities(kind: FacilityKind, limit: number): FacilitiesResult {
 const afterRender = (fn: () => void) => { window.setTimeout(fn, 50); };
 
 function buildRoute(mode: RouteMode, km: number, gain: number): void {
+  openView("routes");
   setMode(mode);
   setAppState((s) => ({ target: { ...s.target, sliderMaxKm: Math.max(s.target.sliderMaxKm, km), distanceKm: km, gainM: gain } }));
   clampDistance();
@@ -291,6 +296,7 @@ export const plannerService: PlannerService = {
   setMode,
   buildRoute,
   showPools() {
+    openView("routes");
     setMode("swim");
     expandSection("poolsCard");
     afterRender(() => document.getElementById("poolsCard")?.scrollIntoView({ behavior: "smooth", block: "start" }));

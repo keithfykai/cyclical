@@ -1,5 +1,5 @@
-// Garmin Personal API key: paste, verify, masked display, sync and remove. Rendered in the training
-// panel and exported for the account dialog. The key is kept in this browser's localStorage only —
+// Garmin Personal API key: paste, verify, masked display, sync and remove. Rendered in the account
+// dialog's profile section (signed in only). The key is kept in this browser's localStorage only —
 // never Firestore or the coach.
 import { useEffect, useId, useState } from "react";
 import type { FormEvent } from "react";
@@ -63,7 +63,7 @@ export function GarminKeyCard({ compact = false }: { compact?: boolean }) {
           </div>
           <p className="hint">
             Create a key in <a href={GARMIN_KEY_HELP_URL} target="_blank" rel="noopener noreferrer">Garmin Connect → Settings → Personal API</a>.
-            {" "}Garmin's Personal API is for your own data only. Your key stays in this browser (it isn't saved to your account); Garmin requests pass through Cyclical's coach server, which doesn't store them.
+            {" "}Garmin's Personal API is for your own data only. Your key stays in this browser, under this account (it isn't uploaded to your account, so add it again on another device). Garmin requests pass through Cyclical's coach server, which doesn't store them.
           </p>
         </form>
       )}

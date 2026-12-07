@@ -10,6 +10,9 @@ import type { RoutePoint } from "../../services/garmin/types.ts";
 const SRC = "garmin-track";
 const LAYER = "garmin-track-line";
 const COLOR = "#7c4dff";
+type TrackData = Parameters<GeoJSONSource["setData"]>[0];
+let latest: TrackData = { type: "FeatureCollection", features: [] };
+let pending = false;
 
 export function trackCoords(points: RoutePoint[]): [number, number][] {
   return points.map((p) => [p.longitude, p.latitude]);
@@ -23,18 +26,23 @@ export function useTrackLayer(points: RoutePoint[] | null, fitKey: string | null
   useEffect(() => {
     const map = appRefs.map;
     if (!map || !mapReady) return;
-    const data: Parameters<GeoJSONSource["setData"]>[0] = {
+    const data: TrackData = {
       type: "FeatureCollection",
       features: points && points.length > 1
         ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: trackCoords(points) } }]
         : [],
     };
+    // Always draw the newest track: a draw deferred while the map was busy must not land after
+    // (and overwrite) a newer one.
+    latest = data;
     const apply = () => {
-      const src = map.getSource(SRC) as GeoJSONSource | undefined;
-      if (src) src.setData(data);
+      const m = appRefs.map;
+      if (!m) return;
+      const src = m.getSource(SRC) as GeoJSONSource | undefined;
+      if (src) src.setData(latest);
       else {
-        map.addSource(SRC, { type: "geojson", data });
-        map.addLayer({
+        m.addSource(SRC, { type: "geojson", data: latest });
+        m.addLayer({
           id: LAYER, type: "line", source: SRC,
           layout: { "line-join": "round", "line-cap": "round" },
           paint: { "line-color": COLOR, "line-width": 4, "line-opacity": 0.85 },
@@ -42,13 +50,17 @@ export function useTrackLayer(points: RoutePoint[] | null, fitKey: string | null
       }
     };
     if (map.isStyleLoaded()) apply();
-    else map.once("idle", apply);
+    else if (!pending) {
+      pending = true;
+      map.once("idle", () => { pending = false; apply(); });
+    }
   }, [points, mapReady, styleVersion]);
 
   // Empty the track when the view that drew it goes away.
   useEffect(() => () => {
+    latest = { type: "FeatureCollection", features: [] };
     const src = appRefs.map?.getSource(SRC) as GeoJSONSource | undefined;
-    src?.setData({ type: "FeatureCollection", features: [] });
+    src?.setData(latest);
   }, []);
 
   useEffect(() => {

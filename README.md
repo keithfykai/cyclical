@@ -29,6 +29,15 @@ Open http://localhost:5173/ for the landing page, or http://localhost:5173/app.h
 | `VITE_FIREBASE_EMULATORS` | `true` uses the local Firebase emulators (project `demo-cyclical`) |
 | `VITE_GARMIN_PROXY_URL` | Optional Garmin proxy. Empty uses the coach Worker's origin + `/garmin` |
 
+
+## Layout
+
+- **Activities** (the default): your latest Garmin rides, runs and swims, newest first, with this week's totals per sport and a sport filter. Tap an activity for its 1 km splits and to draw its GPS track on the map. Needs a signed-in account with a Garmin key.
+- **Routes** (top bar): the route builder for rides and runs, the pool finder for swims, your routes, Getting home, Weather and Map layers. Clicking the map sets a start or finish only while Routes is open. The coach's "Build this route" opens it.
+- **Training** (top bar): readiness, load, trends, VO2 max, PRs, race predictions and live heart rate.
+- **Info** (top bar): data sources and credits.
+- **Profile** (the account dialog, signed in): your home address (used by Getting home; it syncs to your account) and your Garmin Personal API key. Garmin is only offered to signed-in accounts. The key and Garmin data stay in this browser, filed under the account: signing out hides them, signing back in brings them back, and another account on the same browser never sees them.
+
 ## Commands
 
 ```bash

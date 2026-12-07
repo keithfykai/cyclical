@@ -7,6 +7,7 @@ import { registerService } from "../../app/store.ts";
 import * as L from "../../lib/index.ts";
 import { AccountEngine, getAccountEngine } from "./accountEngine.ts";
 import { GarminKeyCard } from "../training/GarminKeyCard.tsx";
+import { HomeField } from "../conditions/HomeField.tsx";
 
 function useAccountEngine(): AccountEngine {
   const engine = getAccountEngine();
@@ -67,8 +68,7 @@ export function Account() {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
           <div id="authBody"><AuthBody engine={engine} /></div>
-          {/* New: the Garmin key lives in this browser only (never synced to the account). */}
-          <div className="auth-telegram auth-garmin"><GarminKeyCard /></div>
+
         </dialog>
       </InSlot>
     </>
@@ -108,6 +108,12 @@ function AuthBody({ engine }: { engine: AccountEngine }) {
           </div>
         </div>
         <p className="hint">Your coach profile, training plan, coach chat and home are saved to your account and follow you to any device you sign in on.</p>
+        {/* New: the profile (home address and Garmin), for signed-in accounts only. */}
+        <section className="auth-profile" aria-labelledby="authProfileTitle">
+          <h3 id="authProfileTitle">Profile</h3>
+          <HomeField />
+          <div className="auth-garmin"><GarminKeyCard /></div>
+        </section>
         <TelegramSection engine={engine} />
         <Note engine={engine} />
         <button type="button" className="secondary" data-act="signout" disabled={busy} onClick={() => { if (!busy) void engine.signOut(); }}>Sign out</button>

@@ -274,7 +274,12 @@ export interface GarminState {
 
 // ---------- The store ----------
 
+/** Which section fills the side panel. Activities is the default; the rest open from the top bar. */
+export type PanelView = "activities" | "routes" | "training" | "info";
+
 export interface AppState {
+  /** The side panel's section (top-bar buttons switch it). */
+  view: PanelView;
   // Activity and places
   mode: Mode;
   start: Place | null;
@@ -494,4 +499,6 @@ export type SlotName =
   | "coach.panel"           // #coachPanel
   | "planner.gyms"          // #gymBtn and #gymPanel
   | "planner.legend"        // #legend
-  | "training.overlay";     // NEW: optional overlay for the training module (e.g. a full-screen view)
+  | "training.overlay"      // NEW: optional overlay for the training module (e.g. a full-screen view)
+  | "activities.feed"       // NEW: the default view: latest Garmin activities (training module)
+  | "account.profile";      // NEW: signed-in profile extras in the account dialog (home, Garmin)

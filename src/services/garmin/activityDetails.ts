@@ -5,18 +5,23 @@
 import { downloadActivityFile } from "./garminApi.ts";
 import { parseActivityFile } from "./garminFitParser.ts";
 import type { ActivityDetails } from "./types.ts";
+import { garminScope } from "./config.ts";
 
-const DB_NAME = "cyclical-garmin";
+/** One database per signed-in account (see setGarminScope). */
+const dbName = () => `cyclical-garmin:${garminScope() ?? "signed-out"}`;
 const STORE = "activityDetails";
 
-let dbPromise: Promise<IDBDatabase | null> | null = null;
+const dbs = new Map<string, Promise<IDBDatabase | null>>();
 
 function openDb(): Promise<IDBDatabase | null> {
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve) => {
+  const name = dbName();
+  if (!garminScope()) return Promise.resolve(null);
+  const cached = dbs.get(name);
+  if (cached) return cached;
+  const dbPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
       if (typeof indexedDB === "undefined") return resolve(null);
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(name, 1);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: "activityId" });
       };
@@ -27,6 +32,7 @@ function openDb(): Promise<IDBDatabase | null> {
       resolve(null);
     }
   });
+  dbs.set(name, dbPromise);
   return dbPromise;
 }
 

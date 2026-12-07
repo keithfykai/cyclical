@@ -18,15 +18,26 @@ export function garminProxyBase(cfg: { GARMIN_PROXY_URL: string; COACH_URL: stri
   }
 }
 
-/** localStorage keys (listed in src/shared/storage.ts). The API key stays in this browser only. */
+/**
+ * Garmin is a signed-in feature, so everything it stores is scoped to the signed-in account: the
+ * keys below end in ":<uid>". Signing out hides the data (nothing is deleted, because Garmin shows
+ * a key only once); another account on the same browser never sees it. With nobody signed in the
+ * keys end in ":signed-out", which nothing writes.
+ */
+let scopeUid: string | null = null;
+export function setGarminScope(uid: string | null): void { scopeUid = uid; }
+export function garminScope(): string | null { return scopeUid; }
+const scoped = (k: string) => `${k}:${scopeUid ?? "signed-out"}`;
+
+/** localStorage keys (bases listed in src/shared/storage.ts). The API key stays in this browser only. */
 export const GARMIN_KEYS = {
-  apiKey: STORAGE_KEYS.garminApiKey,
-  token: STORAGE_KEYS.garminToken,
-  wellness: STORAGE_KEYS.garminWellness,
-  activities: STORAGE_KEYS.garminActivities,
-  lastSync: STORAGE_KEYS.garminLastSync,
-  cursor: STORAGE_KEYS.garminCursor,
-  athlete: STORAGE_KEYS.garminAthlete,
-  hrZones: STORAGE_KEYS.garminHrZones,
-  profile: STORAGE_KEYS.garminProfile,
-} as const;
+  get apiKey() { return scoped(STORAGE_KEYS.garminApiKey); },
+  get token() { return scoped(STORAGE_KEYS.garminToken); },
+  get wellness() { return scoped(STORAGE_KEYS.garminWellness); },
+  get activities() { return scoped(STORAGE_KEYS.garminActivities); },
+  get lastSync() { return scoped(STORAGE_KEYS.garminLastSync); },
+  get cursor() { return scoped(STORAGE_KEYS.garminCursor); },
+  get athlete() { return scoped(STORAGE_KEYS.garminAthlete); },
+  get hrZones() { return scoped(STORAGE_KEYS.garminHrZones); },
+  get profile() { return scoped(STORAGE_KEYS.garminProfile); },
+};

@@ -10,11 +10,9 @@ import { appRefs, finishPlace, getAppState, selectedRoute, setAppState, useAppSt
 import { MODES } from "../../app/constants.ts";
 import type { Mode } from "../../app/types.ts";
 import { Card } from "../../shared/Card.tsx";
-import { PlaceSearch } from "../../shared/PlaceSearch.tsx";
 import { isPhone } from "../../shared/html.ts";
 import { errMsg, fetchArrivals, fetchTaxis } from "./data.ts";
 import { STOP_RADIUS, TAXI_RADIUS, homeHint, homeLegKey, homeLegText, kmText, pickStops, transitLink } from "./derive.ts";
-import { setHome } from "./home.ts";
 import { useHomeLegLine, useHomeMarker } from "./mapLayers.ts";
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -158,9 +156,8 @@ export function HomeCard() {
   const f = finish ? finish.p : null;
   const swim = mode === "swim";
 
-  // The search box text follows the saved label (also when the account or a drag changes it).
-  const [homeText, setHomeText] = useState(home ? home.label : "");
-  useEffect(() => { setHomeText(home ? home.label : ""); }, [home]);
+  const signedIn = useAppState((s) => !!s.user);
+  const account = useService("account");
 
   useHomeMarker(home ? home.p : null, mapReady);
   useHomeLegRouting(mode, f, home ? home.p : null);
@@ -206,17 +203,18 @@ export function HomeCard() {
       collapseKey="homeCard" id="homeCard" headingId="h-home" title="Getting home"
       step="🏠" stepIcon meta={updated} metaId="homeUpdated" hidden={swim}
     >
-      <div className="field place">
-        <label htmlFor="homeQ">Home <span className="opt">saved in this browser</span></label>
-        <PlaceSearch
-          kind="home"
-          value={homeText}
-          onValueChange={setHomeText}
-          onChoose={(it) => setHome(it.p, it.name)}
-          onClear={() => setHome(null)}
-          placeholder="Search your home address"
-          before={<span className="pin pin-home" aria-hidden="true">H</span>}
-        />
+      {/* The address is set in the profile (account dialog); this card only shows it. */}
+      <div className="home-saved">
+        {home ? (
+          <p><span className="pin pin-home" aria-hidden="true">H</span> <b>Home:</b> {home.label}{" "}
+            <button type="button" className="link-btn" onClick={() => account?.open()}>{signedIn ? "Change in profile" : "Sign in to change"}</button>
+          </p>
+        ) : (
+          <p className="hint">
+            {signedIn ? "Add your home address in your profile to see your ride or run home." : "Sign in and add your home address in your profile to see your ride or run home."}{" "}
+            <button type="button" className="link-btn" onClick={() => account?.open()}>{signedIn ? "Open profile" : "Sign in"}</button>
+          </p>
+        )}
       </div>
       <p className="hint" id="homeHint">{homeHint(start, end)}</p>
       <div id="homeLeg">{f && !swim && <HomeLeg f={f} mode={mode as "ride" | "run"} />}</div>

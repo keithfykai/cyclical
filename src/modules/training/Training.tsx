@@ -2,13 +2,15 @@
 // volume by sport, pace/speed and HR trends, VO2 max, training load, PRs, race predictions) and
 // live heart rate over Bluetooth. Ported from run_bro (garminStore, activityStore, insights,
 // readiness, stats screens) and generalised for triathlon (ride / run / swim).
-// Owns slot training.panel. Writes store.garmin. Registers the "training" service and a coach
+// Owns slots training.panel and activities.feed (the app's default view). Garmin is a signed-in
+// feature: the key lives in the account dialog's profile section. Writes store.garmin. Registers the "training" service and a coach
 // context provider.
 import { useEffect, useMemo, useState } from "react";
 import { getAppState, registerService, useAppState } from "../../app/store.ts";
 import type { DailyWellness, Readiness } from "../../app/types.ts";
 import { InSlot } from "../../app/slots.tsx";
-import { Card, expandSection } from "../../shared/Card.tsx";
+import { Card } from "../../shared/Card.tsx";
+import { openView } from "../../app/views.ts";
 import { trainingPhase } from "../../lib/coach.ts";
 import type { TrainingActivity } from "../../services/garmin/types.ts";
 import { registerCoachContextProvider } from "../coach/coachContext.ts";
@@ -19,9 +21,8 @@ import {
 import { TrendLine, StackedBars } from "./Charts.tsx";
 import { buildCoachSummary } from "./coachSummary.ts";
 import { coachProfileAndPlan, todaySg } from "./coachData.ts";
-import { ActivityDetail } from "./ActivityDetail.tsx";
-import { GarminKeyCard } from "./GarminKeyCard.tsx";
-import { getTrainingData, initGarmin, isStale, syncGarmin, syncIfStale } from "./garminSync.ts";
+import { ActivitiesFeed, GarminPrompt } from "./ActivitiesFeed.tsx";
+import { getTrainingData, isStale, setGarminAccount, syncGarmin } from "./garminSync.ts";
 import { useReadinessSuggestion, useTrainingData } from "./hooks.ts";
 import { LiveHeartRateSlot } from "./LiveHeartRate.tsx";
 import { generateInsights } from "./insights.ts";
@@ -49,9 +50,11 @@ function currentSummary() {
 
 export function Training() {
   // Restore, auto-sync when stale (and when the tab comes back), and register with the coach.
+  // Garmin follows the signed-in account (and is off when signed out).
+  const uid = useAppState((s) => s.user?.uid ?? null);
+  useEffect(() => { setGarminAccount(uid); }, [uid]);
+
   useEffect(() => {
-    initGarmin();
-    void syncIfStale();
     const onVis = () => { if (document.visibilityState === "visible" && getAppState().garmin.connected && isStale()) void syncGarmin(); };
     document.addEventListener("visibilitychange", onVis);
     const offService = registerService("training", {
@@ -72,13 +75,8 @@ export function Training() {
 
   return (
     <>
-    <InSlot name="topbar.training">
-      <button
-        type="button" className="account-btn training-btn" id="trainingBtn" aria-controls="trainingCard"
-        onClick={openTrainingCard}
-      >
-        Training
-      </button>
+    <InSlot name="activities.feed">
+      <ActivitiesFeed />
     </InSlot>
     <InSlot name="training.panel">
       <Card collapseKey="trainingCard" id="trainingCard" headingId="h-training" title="Training" step="📈" stepIcon meta={connected ? "Garmin" : undefined}>
@@ -86,13 +84,9 @@ export function Training() {
           <>
             <ReadinessBlock readiness={readiness} wellness={wellness} activities={activities} />
             <Dashboard activities={activities} wellness={wellness} />
-            <GarminKeyCard />
           </>
         ) : (
-          <>
-            <p className="hint">Connect Garmin to see readiness, weekly training by sport, trends, VO2 max, training load, PRs and race predictions here, and to give the coach your recent training.</p>
-            <GarminKeyCard />
-          </>
+          <GarminPrompt what="readiness, weekly training by sport, trends, VO2 max, training load, PRs and race predictions" />
         )}
         <LiveHeartRateSlot />
       </Card>
@@ -101,16 +95,9 @@ export function Training() {
   );
 }
 
-/** The top bar's Training button: opens the Training card and brings it into view. */
+/** Kept for callers that opened the old Training card: now switches the panel to Training. */
 export function openTrainingCard(): void {
-  expandSection("trainingCard");
-  // Wait a frame-ish for the expanded card to render (rAF doesn't fire in background tabs).
-  setTimeout(() => {
-    const el = document.getElementById("trainingCard");
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
-    el.querySelector<HTMLElement>(".chev")?.focus({ preventScroll: true });
-  }, 50);
+  openView("training");
 }
 
 // ─── Readiness and recovery tiles ───────────────────────────────────────────
@@ -175,11 +162,6 @@ function Dashboard({ activities, wellness }: { activities: TrainingActivity[]; w
   const vRide = useMemo(() => garminVo2(activities, wellness, "ride"), [activities, wellness]);
   const prs = useMemo(() => personalRecords(activities), [activities]);
   const insights = useMemo(() => generateInsights(activities, now), [activities, now]);
-  const recent = useMemo(() => [...activities].sort((a, b) => b.startTime - a.startTime).slice(0, 8), [activities]);
-  const { detailIds, detailsPending } = useTrainingData();
-  const withDetails = useMemo(() => new Set(detailIds), [detailIds]);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const open = openId ? activities.find((a) => a.id === openId) ?? null : null;
 
   if (!activities.length) return <p className="hint">No Garmin activities synced yet.</p>;
   const thisWeek = weeks[weeks.length - 1];
@@ -263,35 +245,7 @@ function Dashboard({ activities, wellness }: { activities: TrainingActivity[]; w
 
       <Predictions activities={activities} now={now} />
 
-      <div className="tr-section">
-        <h3>Recent activities</h3>
-        <table className="tr-table">
-          <tbody>
-            {recent.map((a) => {
-              const sport = sportOf(a.type);
-              const rate = sport === "ride" ? (a.avgSpeed ? `${a.avgSpeed.toFixed(1)} km/h` : "")
-                : sport === "run" ? (a.avgPace ? `${formatPace(a.avgPace)}/km` : "")
-                : sport === "swim" && a.distance ? `${formatPace(a.avgPace / 10)}/100m` : "";
-              const has = withDetails.has(a.id);
-              return (
-                <tr key={a.id} className={openId === a.id ? "open" : undefined}>
-                  <th scope="row">
-                    <button type="button" className="tr-act" aria-expanded={openId === a.id} onClick={() => setOpenId(openId === a.id ? null : a.id)}>
-                      {SPORT_EMOJI[sport]} {a.name}
-                    </button>
-                    <br /><span className="meta">{dateLabel(a.startTime)}{has ? " · splits & map" : ""}</span>
-                  </th>
-                  <td className="num">{a.distance ? (sport === "swim" ? `${Math.round(a.distance * 1000)} m` : `${a.distance.toFixed(1)} km`) : ""}</td>
-                  <td className="num">{formatDuration(a.duration)}</td>
-                  <td className="num">{rate}{a.avgHeartRate ? <><br /><span className="meta">{a.avgHeartRate} bpm</span></> : null}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {detailsPending > 0 && <p className="hint">Downloading splits and GPS tracks from Garmin… {detailsPending} left.</p>}
-        {open && <ActivityDetail key={open.id} activity={open} onClose={() => setOpenId(null)} />}
-      </div>
+      <p className="hint">Every ride, run and swim, with splits and maps, is under <button type="button" className="link-btn" onClick={() => openView("activities")}>Activities</button>.</p>
 
       {prs.length > 0 && (
         <div className="tr-section">

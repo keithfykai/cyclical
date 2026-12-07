@@ -54,6 +54,7 @@ export function initialState(): AppState {
     busStops: null, busStopsError: null, homeLeg: null, bailOuts: [],
     incidents: [], liveActive: false,
     collapsed: {},
+    view: "activities",
     coachOpen: false, gymPanelOpen: false,
     theme: hasDom ? currentTheme() : "dark",
     mapReady: false, mapStyleVersion: 0,
