@@ -143,7 +143,13 @@ export interface Wx24Forecast {
     date?: string;
     updatedTimestamp?: string;
     timestamp?: string;
-    general: { forecast: { text: string; code?: string }; temperature: { low: number; high: number }; [extra: string]: unknown };
+    general: {
+      forecast: { text: string; code?: string };
+      temperature: { low: number; high: number };
+      relativeHumidity?: { low: number; high: number };
+      wind?: { direction: string; speed: { low: number; high: number } };
+      [extra: string]: unknown;
+    };
     periods: { timePeriod: { text: string; start?: string; end?: string }; regions: Record<string, { text: string; code?: string }> }[];
   }[];
   [extra: string]: unknown;
@@ -483,6 +489,7 @@ export type SlotName =
   | "planner.map"           // #map container (absolute, fills .map-wrap)
   | "topbar.account"        // #accountBtn, inside .top-actions after the theme button
   | "topbar.coach"          // #coachBtn, inside .top-actions after the account button
+  | "topbar.training"       // NEW: Training button, inside .top-actions after the coach button
   | "account.dialog"        // #authDialog
   | "coach.panel"           // #coachPanel
   | "planner.gyms"          // #gymBtn and #gymPanel

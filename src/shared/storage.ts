@@ -14,9 +14,33 @@ export const STORAGE_KEYS = {
   showShelterLayer: "showShelterLayer",
   /** JSON { paths: boolean, roads: boolean } (app.js RIDE_PREFS). */
   ridePrefs: "ridePrefs",
+  // New in the rebuild (training module). Garmin data stays in this browser only: never Firestore.
+  /** The Garmin Personal API key the user pasted. */
+  garminApiKey: "garmin:apiKey",
+  /** JSON { accessToken, expiresAt }: the short-lived bearer token minted from the key. */
+  garminToken: "garmin:token",
+  /** JSON DailyWellness[] (last 90 days). */
+  garminWellness: "garmin:wellness:v1",
+  /** JSON TrainingActivity[] (summary fields only, no GPS). */
+  garminActivities: "garmin:activities:v1",
+  /** Unix ms of the last successful sync. */
+  garminLastSync: "garmin:lastSync",
+  /** Unix ms start time of the newest synced activity (incremental sync cursor). */
+  garminCursor: "garmin:cursor",
+  /** The Garmin display name. */
+  garminAthlete: "garmin:athlete",
+  /** JSON HR zone sets from Garmin. */
+  garminHrZones: "garmin:hrZones:v1",
+  /** JSON { age?: number } from the Garmin profile settings. */
+  garminProfile: "garmin:profile:v1",
+  /** The planner readiness suggestion dismissed for a day: "YYYY-MM-DD:mode:level" (Singapore date). */
+  readinessHintDismissed: "readinessHint:dismissed",
 } as const;
 
-/** Collapsed side-panel cards: `collapse:${card.id || aria-labelledby}` = "1" | "0" (app.js makeCollapsible). */
+/**
+ * Collapsed side-panel cards: `collapse:${card.id || aria-labelledby}` = "1" | "0" (app.js makeCollapsible).
+ * The rebuild adds `collapse:trainingCard` for the Training card.
+ */
 export const collapseKey = (key: string): string => `collapse:${key}`;
 
 export function readStorage(key: string): string | null {

@@ -1,0 +1,77 @@
+// Plan cards in the coach chat and on My profile (coach.js planCard and planUpdateCard).
+import * as L from "../../lib/index.ts";
+import type { Plan, PlanChange } from "../../lib/index.ts";
+import { useService } from "../../app/store.ts";
+import type { CoachEngine } from "./coachEngine.ts";
+import { SPORT_EMOJI, TIME_LABEL, shortDay } from "./labels.ts";
+
+export function PlanUpdateCard({ v, onSeePlan }: { v: { reason: string; changes: PlanChange[] }; onSeePlan: () => void }) {
+  return (
+    <div className="plan-card plan-update">
+      <div className="plan-head"><strong>📝 Plan updated</strong>{v.reason ? <span>{v.reason}</span> : null}</div>
+      <ul className="pu-list">
+        {(v.changes || []).map((c, i) => (
+          <li key={i}>
+            <span className="pd-date">{shortDay(c.date)}</span>{" "}
+            {c.from ? <><s>{c.from}</s> → </> : null}<b>{c.to}</b>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="secondary small-btn" data-goto="profile" onClick={onSeePlan}>See my plan</button>
+    </div>
+  );
+}
+
+/**
+ * `source` is the chat view index the plan came from, or "current" for the saved plan, which also
+ * gets Done checkboxes.
+ */
+export function PlanCard({ engine, plan, source }: { engine: CoachEngine; plan: Plan; source: number | "current" }) {
+  const conditions = useService("conditions");
+  const outlook = conditions ? conditions.cachedOutlook() : null;
+  const current = source === "current";
+  return (
+    <div className="plan-card">
+      <div className="plan-head"><strong>{plan.title}</strong>{plan.focus ? <span>{plan.focus}</span> : null}</div>
+      <ol className="plan-days">
+        {plan.sessions.map((x, j) => {
+          const wx = outlook && outlook.find((o) => o.date === x.date);
+          const facts = [
+            x.distance_km && `${x.distance_km} km`,
+            x.ride_km && `ride ${x.ride_km} km`,
+            x.run_km && `run ${x.run_km} km`,
+            x.swim_m && `${x.swim_m} m`,
+            x.elevation_m && `↑${x.elevation_m} m`,
+            x.duration_min && L.formatDuration(x.duration_min / 60),
+            x.intensity && x.intensity.replace("_", " "),
+          ].filter(Boolean).join(" · ");
+          const actions = L.sessionActions(x);
+          return (
+            <li className={`plan-day sport-${x.sport}${x.done ? " is-done" : ""}`} key={`${x.date}-${j}`}>
+              <div className="pd-top">
+                <span className="pd-date">{shortDay(x.date)}{x.time_of_day && x.sport !== "rest" ? ` · ${TIME_LABEL[x.time_of_day]}` : ""}</span>
+                {wx ? <span className="pd-wx" title={wx.summary}>{L.weatherEmoji(wx.summary)}</span> : null}
+                {current && x.sport !== "rest" ? (
+                  <label className="pd-done">
+                    <input type="checkbox" data-done={j} checked={!!x.done} onChange={(e) => engine.setDone(j, e.target.checked)} /> Done
+                  </label>
+                ) : null}
+              </div>
+              <div className="pd-title">{SPORT_EMOJI[x.sport] || ""} {x.title}</div>
+              {facts ? <div className="pd-facts">{facts}</div> : null}
+              {x.details ? <div className="pd-details">{x.details}</div> : null}
+              {actions.length ? (
+                <div className="pd-actions">
+                  {actions.map((a, k) => (
+                    <button type="button" className="secondary small-btn" key={k} onClick={() => engine.planAction(source, j, k)}>{a.label}</button>
+                  ))}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="plan-foot">Weather icons come from NEA's 4-day outlook, where it covers the day.</p>
+    </div>
+  );
+}

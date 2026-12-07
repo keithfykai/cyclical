@@ -1,11 +1,178 @@
-// STUB. AI Coach module: port of coach.js plus app.js's coach bridge (coachApi).
-// Owns slots: topbar.coach, coach.panel. Registers the "coach" service.
+// AI Coach module: port of coach.js (chat panel, My profile, race picker, photos, agent loop) plus
+// app.js's coach bridge (coachApi, lines 1662-1683 and 1755-1756). Owns slots topbar.coach and
+// coach.panel, and registers the "coach" service. The logic lives in coachEngine.ts.
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import type { KeyboardEvent } from "react";
 import { InSlot } from "../../app/slots.tsx";
+import { registerService, useAppState } from "../../app/store.ts";
+import { CoachEngine, getCoachEngine } from "./coachEngine.ts";
+import { CHIPS, THUMB } from "./labels.ts";
+import { PlanCard, PlanUpdateCard } from "./PlanCard.tsx";
+import { ProfileView } from "./ProfileView.tsx";
+import * as L from "../../lib/index.ts";
+
+/** Re-render when the coach engine changes. */
+export function useCoachEngine(): CoachEngine {
+  const engine = getCoachEngine();
+  useSyncExternalStore(engine.subscribe, engine.getVersion, engine.getVersion);
+  return engine;
+}
 
 export function Coach() {
+  const engine = useCoachEngine();
+  const open = useAppState((s) => s.coachOpen);
+  const btnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => registerService("coach", getCoachEngine().service()), []);
+
+  // Escape closes the panel and gives focus back to the button.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") { getCoachEngine().setOpen(false); btnRef.current?.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   return (
-    <InSlot name="topbar.coach">
-      <button type="button" className="coach-btn" data-stub="coach" disabled>AI Coach</button>
-    </InSlot>
+    <>
+      <InSlot name="topbar.coach">
+        <button
+          type="button" className="coach-btn" id="coachBtn" ref={btnRef}
+          aria-expanded={open ? "true" : "false"} aria-controls="coachPanel"
+          onClick={() => engine.setOpen(!open)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z" /><path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z" /></svg>
+          AI Coach
+        </button>
+      </InSlot>
+      <InSlot name="coach.panel">
+        <CoachPanel engine={engine} open={open} onClose={() => { engine.setOpen(false); btnRef.current?.focus(); }} />
+      </InSlot>
+    </>
+  );
+}
+
+function CoachPanel({ engine, open, onClose }: { engine: CoachEngine; open: boolean; onClose: () => void }) {
+  const chatTab = useRef<HTMLButtonElement>(null);
+  const profileTab = useRef<HTMLButtonElement>(null);
+  const chat = engine.tab === "chat";
+
+  const onTabsKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const next = engine.tab === "chat" ? "profile" : "chat";
+    engine.setTab(next);
+    (next === "chat" ? chatTab.current : profileTab.current)?.focus();
+  };
+
+  return (
+    <section className="coach-panel" id="coachPanel" hidden={!open} aria-labelledby="h-coach">
+      <div className="coach-head">
+        <div><h2 id="h-coach">AI Coach</h2><p>Plans your training week</p></div>
+        <button type="button" className="icon-btn" id="coachReset" title="New conversation" aria-label="Start a new conversation" onClick={() => engine.newChat()}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" /></svg>
+        </button>
+        <button type="button" className="icon-btn" id="coachClose" aria-label="Close AI Coach" onClick={onClose}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <div className="coach-tabs" role="tablist" aria-label="AI Coach" onKeyDown={onTabsKey}>
+        <button type="button" role="tab" id="coachTabChat" ref={chatTab} aria-selected={chat ? "true" : "false"} aria-controls="coachChatView" tabIndex={chat ? 0 : -1} onClick={() => engine.setTab("chat")}>Chat</button>
+        <button type="button" role="tab" id="coachTabProfile" ref={profileTab} aria-selected={chat ? "false" : "true"} aria-controls="coachProfileView" tabIndex={chat ? -1 : 0} onClick={() => engine.setTab("profile")}>My profile</button>
+      </div>
+      <ChatView engine={engine} open={open} hidden={!chat} />
+      <ProfileView engine={engine} hidden={chat} />
+    </section>
+  );
+}
+
+function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean; hidden: boolean }) {
+  const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const { s, busy, photos } = engine;
+
+  // Keep the log scrolled to the newest message (coach.js render()).
+  useLayoutEffect(() => {
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [engine.logSeq, hidden, open]);
+
+  // Focus the message box when the panel opens (after 50 ms, as before) or photos were added.
+  const seq = engine.focusInputSeq;
+  useEffect(() => {
+    if (!seq || !open) return;
+    const t = setTimeout(() => inputRef.current?.focus(), 50);
+    return () => clearTimeout(t);
+  }, [seq, open]);
+
+  return (
+    <div className="coach-view" id="coachChatView" role="tabpanel" aria-labelledby="coachTabChat" hidden={hidden}>
+      <div className="coach-log" id="coachLog" role="log" aria-live="polite" ref={logRef}>
+        {!s.view.length ? (
+          <div className="coach-msg coach">
+            <p>Hi! I'm your AI triathlon coach. I can plan your training week around your race, your schedule and Singapore's weather, then build each ride and run on the map.</p>
+            <p>Tap <b>Plan my training week</b> to start, or ask me anything.</p>
+          </div>
+        ) : s.view.map((v, i) => {
+          switch (v.type) {
+            case "user": {
+              const thumbs = (v.thumbs || []).filter((t) => THUMB.test(t));
+              return (
+                <div className="coach-msg user" key={i}>
+                  {thumbs.length ? <div className="msg-thumbs">{thumbs.map((t, k) => <img key={k} src={t} alt="Photo you shared" />)}</div> : null}
+                  {v.text}
+                </div>
+              );
+            }
+            case "live": return <div className="coach-msg live-note" key={i}>📍 {v.text}</div>;
+            case "plan-update": return <PlanUpdateCard key={i} v={v} onSeePlan={() => engine.setTab("profile")} />;
+            // coachText escapes the text before adding its own markup.
+            case "coach": return <div className="coach-msg coach" key={i} dangerouslySetInnerHTML={{ __html: L.coachText(v.text) }} />;
+            case "error": return <div className="coach-msg error" role="alert" key={i}>{v.text}</div>;
+            case "plan": return v.plan && Array.isArray(v.plan.sessions) ? <PlanCard key={i} engine={engine} plan={v.plan} source={i} /> : null;
+            default: return null;
+          }
+        })}
+        {busy ? <div className="coach-msg coach typing" aria-label="Coach is working"><span id="coachStatus">{busy}</span></div> : null}
+      </div>
+      <div className="coach-chips" id="coachChips" hidden={!!busy}>
+        {CHIPS.map((c) => <button type="button" className="chip" key={c} onClick={() => engine.chip(c)}>{c}</button>)}
+      </div>
+      <div className="coach-photos" id="coachPhotos" hidden={!photos.length} aria-label="Photos to send">
+        {photos.map((p, i) => (
+          <span className="coach-photo" key={i}>
+            <img src={p.thumb} alt={`Photo ${i + 1} to send`} />
+            <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => engine.removePhoto(i)}>×</button>
+          </span>
+        ))}
+      </div>
+      <form className="coach-form" id="coachForm" ref={formRef} onSubmit={(e) => { e.preventDefault(); engine.submit(); }}>
+        <button type="button" className="icon-btn coach-attach" id="coachAttach" aria-label="Add photos of an activity" title="Add photos (up to 3)" disabled={engine.attachDisabled} onClick={() => fileRef.current?.click()}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2" /><circle cx="12" cy="13" r="3.5" /><path d="M8.5 6l1.5-2.5h4L15.5 6" /></svg>
+        </button>
+        <input
+          type="file" id="coachFile" accept="image/*" multiple hidden ref={fileRef}
+          onChange={(e) => {
+            const files = e.target.files ? [...e.target.files] : [];
+            e.target.value = "";
+            void engine.addFiles(files);
+          }}
+        />
+        <label htmlFor="coachInput" className="sr-only">Message the coach</label>
+        <textarea
+          id="coachInput" rows={2} placeholder="Ask your coach…" maxLength={2000} ref={inputRef}
+          value={engine.draft}
+          onChange={(e) => engine.setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); formRef.current?.requestSubmit(); }
+          }}
+        />
+        <button type="submit" className="primary" id="coachSend" disabled={!!busy}>Send</button>
+      </form>
+      <p className="coach-note">AI suggestions, not medical advice. Messages and photos go to an AI model provider; photos are resized and their location data removed first. Don’t share private details.</p>
+    </div>
   );
 }

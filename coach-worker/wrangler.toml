@@ -6,7 +6,7 @@ compatibility_date = "2025-08-01"
 
 [vars]
 # Pages allowed to call the coach, comma-separated origins (scheme + host + port, no path).
-ALLOWED_ORIGINS = "https://keithfykai.github.io,https://cyclical-ten.vercel.app,http://localhost:8765,http://127.0.0.1:8765"
+ALLOWED_ORIGINS = "https://keithfykai.github.io,https://cyclical-ten.vercel.app,http://localhost:8765,http://127.0.0.1:8765,http://localhost:5173,http://127.0.0.1:5173"
 # Telegram coach (src/telegram/): the site linked from each message, and the Firebase project.
 APP_URL = "https://keithfykai.github.io/cyclical/app.html"
 FIREBASE_PROJECT_ID = "cyclical-85940"

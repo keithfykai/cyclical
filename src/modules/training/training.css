@@ -1,0 +1,61 @@
+/* Training panel (new). Uses the app's variables so it follows the light/dark theme. */
+.tr-section { display: flex; flex-direction: column; gap: 8px; }
+.tr-readiness { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center; padding: 12px; border-radius: 8px; background: var(--brand-soft); }
+.tr-readiness .score { grid-row: span 2; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font: 700 17px var(--font-data); color: #111; }
+.tr-readiness .what { font-weight: 600; font-size: 16px; }
+.tr-readiness .detail { font-size: 13px; color: var(--muted); }
+.tr-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.tr-tile { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tr-tile .k { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.tr-tile .v { font: 600 17px var(--font-data); font-variant-numeric: tabular-nums; }
+.tr-tile .s { font-size: 12px; color: var(--muted); }
+.tr-suggest { border-left: 3px solid var(--brand); padding: 4px 10px; font-size: 14px; }
+.tr-suggest b { display: block; }
+.tr-chart { margin: 0; }
+.tr-chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.tr-axis { stroke: var(--line); stroke-width: 1; }
+.tr-tick { font: 9px var(--font-data); fill: var(--muted); }
+.tr-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.tr-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.tr-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
+.tr-big { font: 600 22px var(--font-data); font-variant-numeric: tabular-nums; }
+.tr-load-low { color: var(--muted); }
+.tr-load-optimal { color: var(--shelter, #0f9d8a); }
+.tr-load-high { color: var(--brand-deep); }
+.tr-load-spike { color: #c62828; }
+.tr-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tr-table th, .tr-table td { text-align: left; padding: 5px 6px 5px 0; border-bottom: 1px solid var(--line); }
+.tr-table th { font-weight: 500; color: var(--muted); }
+.tr-table td.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; text-align: right; }
+.tr-tabs { display: flex; gap: 6px; }
+.tr-tabs button { font: 600 12.5px var(--font-ui); border-radius: 999px; padding: 4px 11px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+.tr-tabs button[aria-pressed="true"] { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+.tr-error { color: #c62828; font-size: 13px; margin: 0; }
+:root[data-theme="dark"] .tr-error, :root[data-theme="dark"] .tr-load-spike { color: #ffb4ab; }
+.garmin-key { display: flex; flex-direction: column; gap: 8px; }
+.garmin-key .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.garmin-key input[type="password"] { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-width: 0; flex: 1; }
+.garmin-key .masked { font-family: var(--font-data); }
+.hr-live { display: flex; flex-direction: column; gap: 8px; }
+.hr-live .bpm { font: 700 40px/1 var(--font-data); font-variant-numeric: tabular-nums; }
+.hr-live .bpm small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.hr-zone-bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
+.hr-zone-bar span { height: 8px; border-radius: 2px; background: var(--line); }
+.hr-zone-bar span.on { background: var(--brand); }
+.hr-alert { border-radius: 8px; padding: 8px 10px; font-size: 14px; font-weight: 500; }
+.hr-alert.warn { background: #fdecea; color: #b3261e; }
+.hr-alert.info { background: var(--wet-soft); color: var(--wet); }
+.hr-alert.ok { background: var(--brand-soft); color: var(--ink); }
+:root[data-theme="dark"] .hr-alert.warn { background: #3a1414; color: #ffb4b4; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .hr-alert.warn { background: #3a1414; color: #ffb4b4; }
+  :root:not([data-theme="light"]) .tr-error, :root:not([data-theme="light"]) .tr-load-spike { color: #ffb4ab; }
+}
+.tr-insights { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tr-insight { border-left: 3px solid var(--line); padding: 2px 10px; display: flex; flex-direction: column; gap: 2px; }
+.tr-insight.positive { border-color: var(--shelter, #0f9d8a); }
+.tr-insight.warning { border-color: var(--brand); }
+.tr-insight.info { border-color: var(--wet); }
+.readiness-hint { gap: 4px; }
+.readiness-hint .hint { margin: 0; }
+.readiness-hint-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 4px; }

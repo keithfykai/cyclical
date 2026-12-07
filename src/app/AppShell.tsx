@@ -68,6 +68,7 @@ export function AppShell() {
           <ThemeToggle />
           <SlotTarget name="topbar.account" />
           <SlotTarget name="topbar.coach" />
+          <SlotTarget name="topbar.training" />
         </div>
         <SlotTarget name="account.dialog" />
         <SlotTarget name="coach.panel" />

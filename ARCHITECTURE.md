@@ -73,6 +73,7 @@ Inside your own directory you can create any files you like: components, hooks, 
 | *(shell)* `.top-actions` | scaffold | Holds the theme button, then the next two slots |
 | `topbar.account` | account | `#accountBtn` |
 | `topbar.coach` | coach | `#coachBtn` |
+| `topbar.training` | training | New: `#trainingBtn`, opens and scrolls to the Training card |
 | `account.dialog` | account | `#authDialog` |
 | `coach.panel` | coach | `#coachPanel` |
 | `planner.gyms` | planner | `#gymBtn` and `#gymPanel` |
@@ -96,7 +97,7 @@ Use `<Card collapseKey=... headingId=...>` from `src/shared/Card.tsx` for side-p
 | `status`, `building`, `minDistanceKm` | planner | The build status line |
 | `pathsLoaded`, `facilities` | planner | Pools and gyms GeoJSON |
 | `wx2`, `wx24`, `live`, `liveSummary` | conditions | data.gov.sg forecasts and live observations |
-| `busStops`, `busStopsError`, `homeLeg`, `bailOuts` | conditions | |
+| `busStops`, `busStopsError`, `homeLeg`, `bailOuts` | conditions | Conditions also sets `appRefs.stopGrid` |
 | `incidents`, `liveActive` | live | |
 | `collapsed` | `shared/Card` | |
 | `coachOpen` | coach | |
@@ -207,7 +208,7 @@ Line numbers are from `cycle-routes/app.js` (1825 lines). Each range belongs to 
 | `VITE_COACH_URL` | The coach Worker's `/chat` URL. Empty means the coach is not connected. The default is empty; `.env.example` shows the local URL |
 | `VITE_TELEGRAM_BOT` | The bot username, with any leading `@` stripped. Empty hides "Connect Telegram" |
 | `VITE_FIREBASE_EMULATORS` | `true` selects the `demo-cyclical` project and the local emulators |
-| `VITE_GARMIN_PROXY_URL` | New: the Garmin proxy for the training module |
+| `VITE_GARMIN_PROXY_URL` | New: the Garmin proxy for the training module. Empty falls back to the `VITE_COACH_URL` origin + `/garmin` |
 
 `.env.local` is gitignored and holds the real values.
 
@@ -226,6 +227,12 @@ The rebuild is served from the same origin, so existing users' data carries over
 - `ridePrefs`
 - `collapse:<card key>`
 
+New keys in the rebuild (all browser-only, never synced to Firestore):
+
+- `garmin:apiKey`, `garmin:token`, `garmin:wellness:v1`, `garmin:activities:v1`, `garmin:lastSync`, `garmin:cursor`, `garmin:athlete`, `garmin:hrZones:v1`, `garmin:profile:v1`
+- `collapse:trainingCard`
+- `readinessHint:dismissed` (the planner's readiness suggestion, dismissed for a day)
+
 They're listed in `src/shared/storage.ts`, and any new key goes there too.
 
 ## Commands
@@ -239,3 +246,10 @@ They're listed in `src/shared/storage.ts`, and any new key goes there too.
 | `npm run test:rules` | Firestore rules tests (needs the Firebase emulators) |
 
 Deploying is handled by `.github/workflows/pages.yml`: `npm ci`, `npm test`, then `npm run build`, with `VITE_MAPBOX_TOKEN` taken from the `MAPBOX_TOKEN` secret, and the result uploaded from `dist/`.
+
+## Integration notes
+
+- **Readiness suggestion in the planner.** `src/modules/planner/ReadinessHint.tsx` shows `useReadinessSuggestion()` in the Training target card. It never changes the target on its own: **Use** applies the distance and gain, **Dismiss** hides it for the day (Singapore date, per mode and readiness level). A flat suggestion applies elevation 0, which also means the builder adds no climb.
+- **Garmin key.** `GarminKeyCard` appears in the Training card and in the account dialog (below the sign-in or account view). It works signed in or out, and the key stays in localStorage.
+- **Live heart rate.** `LiveHeartRateSlot` renders in the Training card and as the last child of `#liveBox`. Both share one reference-counted Bluetooth connection.
+- **Coach context.** Training registers a coach context provider (`registerCoachContextProvider`), sent as `context.training`. The coach does not also call `TrainingService.coachSummary()`.
