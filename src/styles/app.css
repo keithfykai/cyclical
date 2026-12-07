@@ -602,3 +602,12 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .theme-btn:hover { border-color: var(--brand); }
 .theme-btn:focus-visible { outline: 3px solid var(--focus, #2f7be8); outline-offset: 2px; }
 .theme-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+/* Four top-bar buttons (theme, account, coach, training) on narrow phones: keep clear of the
+   map's zoom control on the left and tighten the buttons so nothing overlaps. */
+@media (max-width: 480px) {
+  .top-actions { left: 52px; justify-content: flex-end; gap: 6px; }
+  .theme-btn { width: 34px; height: 34px; flex: none; }
+  .coach-btn { padding: 7px 10px 7px 8px; font-size: 13px; gap: 4px; }
+  .account-btn { padding: 7px 10px; font-size: 13px; }
+}
