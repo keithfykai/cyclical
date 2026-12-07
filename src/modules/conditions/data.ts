@@ -10,6 +10,7 @@ import type {
   FloodRecord, LightningRecord, OutlookDay, RainfallData, Wx24Forecast, Wx2Forecast,
 } from "../../app/types.ts";
 import { dataUrl } from "../../shared/html.ts";
+import { loadIncidents } from "../live/incidents.ts";
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -75,9 +76,13 @@ export async function loadLive(): Promise<void> {
   if (flood.status === "fulfilled") next.flood = newest(flood.value.records); else errors.push(`floods: ${errMsg(flood.reason)}`);
   next.errors = errors;
   setAppState({ live: next });
-  // The original also refreshed incidents here; the live module now refreshes its own.
+  // As the original: during a live session, refresh the LTA incidents too, then re-check hazards.
   const live = getService("live");
-  if (live && live.isActive()) live.evaluate();
+  if (live && live.isActive()) {
+    const incidents = await loadIncidents(CFG.COACH_URL);
+    setAppState({ incidents });
+    live.evaluate();
+  }
 }
 
 // ---------- NEA 4-day outlook (for the coach) ----------

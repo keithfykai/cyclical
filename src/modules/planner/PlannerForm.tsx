@@ -10,7 +10,8 @@ import { getAppState, setAppState, updateSlice, useAppState } from "../../app/st
 import { Card } from "../../shared/Card.tsx";
 import { PlaceSearch } from "../../shared/PlaceSearch.tsx";
 import { STORAGE_KEYS, writeStorage } from "../../shared/storage.ts";
-import { buildRoutes, clampDistance, locate, setMode, setPick, setPlace } from "./actions.ts";
+import { buildRoutes, clampDistance, locate, setMode, setPick, setPlace, status as setStatus } from "./actions.ts";
+import { errorMessage, loadRoads, loadShelter } from "./data.ts";
 import { useLocal } from "./plannerStore.ts";
 import { ReadinessHint } from "./ReadinessHint.tsx";
 
@@ -122,7 +123,7 @@ export function PlannerForm() {
         ))}
       </div>
 
-      <Card collapseKey="h-where" headingId="h-where" step="1" title={<>Where you <span data-verb>{M.verb}</span></>}>
+      <Card collapseKey="h-where" headingId="h-where" step="1" title={`Where you ${M.verb}`}>{/* a string, so the chevron reads "Collapse Where you ride" as in app.js makeCollapsible */}
         <div className="field place">
           <label htmlFor="startQ" id="startLabel">{swim ? "Your location" : "Start"}</label>
           <PlaceSearch
@@ -213,7 +214,11 @@ export function PlannerForm() {
                 const on = e.target.checked;
                 updateSlice("prefs", { preferRoads: on });
                 saveRidePrefs();
-                if (on) updateSlice("layers", { roads: true });
+                if (on) {
+                  updateSlice("layers", { roads: true });
+                  // app.js syncRoadsLayer(): (re)load now, also retrying after an earlier failure.
+                  loadRoads().catch((err) => setStatus(`Could not load main roads: ${errorMessage(err)}`, true));
+                }
               }}
             /> Prefer main roads
           </label>
@@ -240,6 +245,10 @@ export function PlannerForm() {
                 if (on) {
                   updateSlice("layers", { shelter: true });
                   writeStorage(STORAGE_KEYS.showShelterLayer, "1");
+                }
+                // app.js syncShelterLayer(): load whenever the layer is on, also retrying after a failure.
+                if (getAppState().layers.shelter) {
+                  loadShelter().catch((err) => setStatus(`Could not load sheltered walkways: ${errorMessage(err)}`, true));
                 }
               }}
             /> Prefer sheltered walkways

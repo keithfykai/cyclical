@@ -198,6 +198,10 @@ export async function buildRoutes(): Promise<void> {
     analysed.forEach((r) => (r.score = L.scoreRoute(r, want)));
     analysed.sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
     const picked = pickTop(analysed);
+    // New routes should be visible even if the section was collapsed. Expanded before the routes
+    // land so the elevation profile is first drawn into a visible canvas (the original expanded
+    // the card before selectRoute drew it).
+    expandSection("results");
     setAppState({ routes: picked, want, selected: 0 });
     const b = picked[0];
     const off = Math.abs(b.distance - want.distance) / want.distance;
@@ -209,7 +213,6 @@ export async function buildRoutes(): Promise<void> {
       notes.push(`The most climbing found is ${Math.round(maxGain)} m. Singapore's climbs are short, so try a longer distance or a start nearer the south-west ridge (Kent Ridge, Mount Faber).`);
     }
     status(notes.join(" "));
-    expandSection("results"); // new routes should be visible even if the section was collapsed
     selectRoute(0, true);
   } catch (err) {
     status(`Could not build a route: ${errorMessage(err)}`, true);
@@ -225,7 +228,11 @@ export function setMode(mode: Mode): void {
   const M = MODES[mode];
   const swim = mode === "swim";
   setAppState({ mode });
-  if (mode === "run" && s.prefs.preferShelter) updateSlice("layers", { shelter: true });
+  if (mode === "run" && s.prefs.preferShelter) {
+    updateSlice("layers", { shelter: true });
+    // app.js syncShelterLayer(): (re)load, also retrying after an earlier failure.
+    loadShelter().catch((err) => status(`Could not load sheltered walkways: ${errorMessage(err)}`, true));
+  }
   // Swim mode is a pool finder: no finish, targets or route building.
   if (swim && s.end) setPlace("end", null);
   if (swim) setPick(null);

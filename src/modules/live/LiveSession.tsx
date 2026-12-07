@@ -140,7 +140,15 @@ export function LiveSession() {
       propose: (hazardId, strategy, note) => controller.proposeWithNote(hazardId, strategy, note),
       note: (text) => controller.note(text),
       isActive: () => controller.isActive(),
-      evaluate: () => { void controller.evaluate(); },
+      // Called after each live-weather refresh (app.js loadLive, lines 985-988): during a session the
+      // LTA incidents are reloaded first, then the route ahead is re-checked.
+      evaluate: () => {
+        if (!controller.isActive()) { void controller.evaluate(); return; }
+        void loadIncidents(CFG.COACH_URL).then((x) => {
+          setAppState({ incidents: x });
+          void controller.evaluate();
+        });
+      },
       routeChanged: () => controller.routeChanged(),
     };
     const off = registerService("live", api);
