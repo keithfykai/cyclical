@@ -1,4 +1,4 @@
-// Copy and labels from coach.js (lines 6-50), unchanged.
+// Copy and labels from coach.js (lines 6-50), plus the running, cycling and swim race types.
 import type { Experience, Methodology, PlanSport, RaceType, SwimLevel, TimeOfDay, TrainingPhaseName } from "../../lib/index.ts";
 
 export const MAX_ROUNDS = 8;
@@ -21,9 +21,22 @@ export const TOOL_LABEL: Record<string, string> = {
 export const MAX_PHOTOS = 3;
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const THUMB = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
-export const RACE_LABEL: Record<RaceType, string> = { sprint: "Sprint triathlon", olympic: "Olympic triathlon", "70.3": "IRONMAN 70.3 (half)", ironman: "IRONMAN (full)", none: "No race booked" };
+export const RACE_LABEL: Record<RaceType, string> = {
+  sprint: "Sprint triathlon", olympic: "Olympic triathlon", "70.3": "IRONMAN 70.3 (half)", ironman: "IRONMAN (full)",
+  "5k": "5K", "10k": "10K", half_marathon: "Half marathon", marathon: "Marathon", ultra: "Ultra",
+  ride: "Cycling event", swim: "Open-water swim",
+  none: "No race booked",
+};
+/** The race type select's groups, in order. */
+export const RACE_GROUPS: { label: string; types: RaceType[] }[] = [
+  { label: "Triathlon", types: ["sprint", "olympic", "70.3", "ironman"] },
+  { label: "Running", types: ["5k", "10k", "half_marathon", "marathon", "ultra"] },
+  { label: "Cycling", types: ["ride"] },
+  { label: "Swimming", types: ["swim"] },
+  { label: "None", types: ["none"] },
+];
 export const PHASE_LABEL: Record<TrainingPhaseName, string> = { base: "Base phase", build: "Build phase", peak: "Peak phase", taper: "Taper", race_week: "Race week!", done: "Race done" };
-export const EXPERIENCE_LABEL: Record<Experience, string> = { first_triathlon: "First triathlon", some_races: "A few races done", experienced: "Experienced" };
+export const EXPERIENCE_LABEL: Record<Experience, string> = { first_triathlon: "First race of this kind", some_races: "A few races done", experienced: "Experienced" };
 export const SWIM_LABEL: Record<SwimLevel, string> = { beginner: "Beginner", intermediate: "Intermediate", strong: "Strong" };
 export const METHOD_LABEL: Record<Methodology, string> = {
   polarised: "Polarised (80/20)",

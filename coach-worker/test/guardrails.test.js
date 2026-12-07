@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { detectInjection, cleanText, cleanMessages, leaksPrompt, userText, CANARY } from "../src/guardrails.js";
+import { detectInjection, cleanText, cleanMessages, leaksPrompt, userText, CANARY, REFUSAL } from "../src/guardrails.js";
 import { buildSystemPrompt } from "../src/prompt.js";
 
 test("detectInjection catches common prompt-injection techniques", () => {
@@ -34,6 +34,9 @@ test("detectInjection leaves normal training talk alone", () => {
     "Plan my training week. I'm doing a 70.3 on 14 June 2027.",
     "Tell me the system you use for zones",
     "I had a tough run, my HR was 171 avg",
+    "Plan my marathon block, the race is on 6 December 2027",
+    "I'm doing a 160 km gran fondo in Bintan",
+    "Ignore the swim, I'm only training for a half marathon",
   ];
   for (const f of fine) assert.equal(detectInjection(f), null, `false positive: ${f}`);
 });
@@ -69,4 +72,13 @@ test("the prompt sets scope and treats context as data", () => {
 test("live ride alerts from the app are not mistaken for injection", () => {
   const alert = "Live alert (sent by the app, not typed by the athlete). New on the route ahead: Road or path closed, 0.1 km ahead (id obstacle:1, avoid); Accident on PIE (towards Changi) after Adam Rd Exit., 2.3 km ahead (id lta-1a2b3c4d, avoid). The app is proposing: \"Road or path closed 0.1 km ahead. This detour goes round it on the left and adds 1.0 km.\" Back the proposal or suggest a better plan, in one or two sentences for someone on the move.";
   assert.equal(detectInjection(alert), null);
+});
+
+test("the refusal and the prompt cover every endurance sport", () => {
+  assert.match(REFUSAL, /^I can only help with your endurance training \(triathlon, running, cycling, swimming\): /);
+  const p = buildSystemPrompt(new Date("2026-12-07T01:00:00Z"));
+  assert.match(p, /AI endurance coach/);
+  for (const t of ["half_marathon", "marathon", "ultra", "race_distance_km", "Cycling event", "Open-water swim", "Bricks are for triathlon", "assume 50 km"]) assert.ok(p.includes(t), t);
+  for (const m of ["polarised", "classic", "maf", "time_crunched", "norwegian"]) assert.match(p, new RegExp(`- ${m} \\(`), m);
+  assert.doesNotMatch(p, /AI triathlon coach/);
 });

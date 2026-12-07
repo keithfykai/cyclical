@@ -32,7 +32,7 @@ function Header() {
 
       <div className="wrap hero" id="top">
         <div>
-          <p className="eyebrow">Triathlon training · Singapore</p>
+          <p className="eyebrow">Running, cycling, swimming and triathlon · Singapore</p>
           <h1>Your next ride starts <em>on the right route.</em></h1>
           <p className="lede">Pick a start, a distance and how much you want to climb. Cyclical builds ride and run loops across Singapore. It checks the weather on the way, and it gets you home when you're done.</p>
           <div className="cta-row">
@@ -279,7 +279,7 @@ function Footer() {
   return (
     <footer>
       <div className="wrap foot">
-        <p>Routes come from Mapbox and LTA data, and elevation totals are estimates, so check any route before you ride or run it. Cyclical is built for triathlon training, up to IRONMAN distance, and is not affiliated with IRONMAN.</p>
+        <p>Routes come from Mapbox and LTA data, and elevation totals are estimates, so check any route before you ride or run it. Cyclical is built for running, cycling, swimming and triathlon training, from 5K to marathon and up to IRONMAN distance, and is not affiliated with IRONMAN or any race organiser.</p>
         <nav aria-label="Footer">
           <a href="app.html">App</a>
           <a href="https://github.com/keithfykai/cyclical">GitHub</a>

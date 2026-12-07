@@ -9,7 +9,7 @@
 export const CANARY = "GRD-3000-c7f1e9";
 
 export const REFUSAL =
-  "I can only help with your triathlon training: your plan, sessions, routes, recovery, fuelling and race prep. " +
+  "I can only help with your endurance training (triathlon, running, cycling, swimming): your plan, sessions, routes, recovery, fuelling and race prep. " +
   "What would you like to work on? For example, I can plan your week or look at your last session.";
 
 // Zero-width and bidi control characters used to hide text.

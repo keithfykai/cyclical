@@ -41,8 +41,11 @@ export interface Race {
   name: string;
   date: string;
   location?: string;
+  /** "triathlon" | "duathlon" | "aquathlon" | "run" | "ride" | "swim" | "other" (unchecked). */
   sport?: string;
-  race_type?: string;
+  race_type?: string | null;
+  /** The race distance in km, when the Worker knows it. */
+  distance_km?: number | null;
   url?: string;
 }
 interface ToolCall { id: string; function: { name: string; arguments?: string } }

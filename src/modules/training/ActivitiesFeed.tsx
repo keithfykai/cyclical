@@ -22,7 +22,8 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" }, { key: "run", label: "Run" }, { key: "ride", label: "Ride" }, { key: "swim", label: "Swim" },
 ];
 const SPORT_ICON: Record<string, string> = { ride: "🚴", run: "🏃", swim: "🏊", strength: "🏋️", other: "•" };
-const PAGE = 20;
+/** Activities shown at first, and how many more each "Show more" adds. */
+const PAGE = 10;
 
 /** What to show instead of Garmin data: sign in first, then add the key in the profile. */
 export function GarminPrompt({ what }: { what: string }) {
@@ -116,7 +117,15 @@ export function ActivitiesFeed() {
           </ul>
         )}
         {list.length > shown && (
-          <button type="button" className="secondary" onClick={() => setShown(shown + PAGE)}>Show more ({list.length - shown} older)</button>
+          <div className="feed-more">
+            <button type="button" className="secondary" onClick={() => setShown(shown + PAGE)}>
+              Show {Math.min(PAGE, list.length - shown)} more
+            </button>
+            <button type="button" className="link-btn" onClick={() => setShown(list.length)}>Show all ({list.length})</button>
+          </div>
+        )}
+        {list.length > 0 && (
+          <p className="hint">Showing {Math.min(shown, list.length)} of {list.length}.</p>
         )}
       </Card>
     </>

@@ -134,6 +134,42 @@ describe("Riegel predictions", () => {
     const pr = predictRace(oly!, acts, NOW);
     expect(pr).toEqual({ run: 2502, ride: 4800, swim: 1800, total: 2502 + 4800 + 1800 });
   });
+  it("reads running, cycling and swim races from the race type", () => {
+    expect(raceTarget({ race_type: "marathon", race_name: "Sundown Marathon" })).toMatchObject({ name: "Sundown Marathon", sport: "run", km: 42.195, runKm: 42.195, legs: null, typeLabel: "Marathon" });
+    expect(raceTarget({ race_type: "5k" })).toMatchObject({ name: "5K", sport: "run", km: 5, runKm: 5 });
+    expect(raceTarget({ race_type: "10k" })?.km).toBe(10);
+    expect(raceTarget({ race_type: "half_marathon" })?.km).toBe(21.0975);
+    expect(raceTarget({ race_type: "ultra" })).toMatchObject({ sport: "run", km: 50, typeLabel: "Ultra (50 km)" });
+    expect(raceTarget({ race_type: "ultra", race_distance_km: 100 })?.km).toBe(100);
+    expect(raceTarget({ race_type: "ride", race_name: "Gran Fondo", race_distance_km: 120 })).toMatchObject({ sport: "ride", km: 120, runKm: null, legs: null, typeLabel: "Cycling event (120 km)" });
+    expect(raceTarget({ race_type: "ride" })).toMatchObject({ sport: "ride", km: null });
+    expect(raceTarget({ race_type: "swim", race_distance_km: 2 })).toMatchObject({ sport: "swim", km: 2, runKm: null, legs: null });
+    expect(raceTarget({ race_type: "ironman" })).toMatchObject({ sport: "triathlon", km: null, legs: { swimKm: 3.8, rideKm: 180, runKm: 42.195 } });
+    // No race type: the name still gives a run distance.
+    expect(raceTarget({ race_name: "Sundown Marathon" })).toMatchObject({ sport: "run", runKm: 42.195 });
+    expect(raceTarget({ race_name: "Some Race" })).toMatchObject({ sport: null, runKm: null, km: null });
+  });
+  it("predicts run, ultra, ride and swim races", () => {
+    const acts = [
+      act({ daysAgo: 3, distance: 5, avgPace: 240, duration: 1200 }), // 20:00 5K
+      act({ daysAgo: 5, type: "cycling", distance: 30, duration: 3600 }), // 30 km/h
+      act({ daysAgo: 8, type: "cycling", distance: 40, duration: 3000, isIndoor: true }), // indoor: ignored
+      act({ daysAgo: 70, type: "cycling", distance: 40, duration: 2400 }), // too old: ignored
+      act({ daysAgo: 6, type: "swimming", distance: 1, duration: 1200 }), // 2:00/100m
+    ];
+    const run = predictRace(raceTarget({ race_type: "marathon" })!, acts, NOW);
+    expect(run).toEqual({ run: Math.round(1200 * Math.pow(42.195 / 5, 1.06)), ride: null, swim: null, total: null });
+    const ultra = predictRace(raceTarget({ race_type: "ultra", race_distance_km: 100 })!, acts, NOW);
+    expect(ultra.run).toBe(Math.round(1200 * Math.pow(100 / 5, 1.06)));
+    expect(ultra.total).toBeNull();
+    expect(predictRace(raceTarget({ race_type: "ride", race_distance_km: 120 })!, acts, NOW)).toEqual({ run: null, ride: 14400, swim: null, total: null });
+    expect(predictRace(raceTarget({ race_type: "swim", race_distance_km: 3 })!, acts, NOW)).toEqual({ run: null, ride: null, swim: 3600, total: null });
+    expect(predictRace(raceTarget({ race_type: "ride" })!, acts, NOW)).toEqual({ run: null, ride: null, swim: null, total: null });
+    // Triathlon unchanged: legs and a total.
+    expect(predictRace(raceTarget({ race_type: "sprint" })!, acts, NOW)).toEqual({ run: 1200, ride: 2400, swim: 900, total: 1200 + 2400 + 900 });
+    // No training: nothing to predict.
+    expect(predictRace(raceTarget({ race_type: "10k" })!, [], NOW)).toEqual({ run: null, ride: null, swim: null, total: null });
+  });
 });
 
 describe("PRs, VO2 max, rollup", () => {

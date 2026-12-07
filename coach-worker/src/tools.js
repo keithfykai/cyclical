@@ -5,6 +5,9 @@
 const SPORTS = ["ride", "run", "swim", "brick", "strength", "rest"];
 const INTENSITY = ["recovery", "easy", "steady", "tempo", "intervals", "long", "race_pace"];
 const TIME_OF_DAY = ["early_morning", "morning", "evening", "any"];
+/** Profile race types: triathlon, running, a cycling event, an open-water swim, or none. */
+export const RACE_TYPES = ["sprint", "olympic", "70.3", "ironman", "5k", "10k", "half_marathon", "marathon", "ultra", "ride", "swim", "none"];
+export const EXPERIENCE = ["first_triathlon", "some_races", "experienced"];
 
 export const TOOLS = [
   {
@@ -19,7 +22,7 @@ export const TOOLS = [
     type: "function",
     function: {
       name: "get_athlete_profile",
-      description: "The athlete's saved profile: target race and date, weekly hours, current long ride and long run, swim level, rest and long days, and notes. Returns saved:false when nothing is saved yet.",
+      description: "The athlete's saved profile: target race, its type, distance and date, weekly hours, current long ride and long run, swim level, rest and long days, and notes. Returns saved:false when nothing is saved yet.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
   },
@@ -32,10 +35,11 @@ export const TOOLS = [
         type: "object",
         properties: {
           name: { type: "string", description: "First name the athlete goes by" },
-          race_name: { type: "string", description: "The target event, e.g. \"IRONMAN 70.3 Bintan\"" },
-          race_type: { type: "string", enum: ["sprint", "olympic", "70.3", "ironman", "none"] },
-          goal: { type: "string", description: "Race goal, e.g. \"Finish strong\" or \"Sub 6 hours\"" },
-          experience: { type: "string", enum: ["first_triathlon", "some_races", "experienced"] },
+          race_name: { type: "string", description: "The target event, e.g. \"IRONMAN 70.3 Bintan\" or \"Standard Chartered Singapore Marathon\"" },
+          race_type: { type: "string", enum: RACE_TYPES, description: "Triathlon: sprint, olympic, 70.3, ironman. Running: 5k, 10k, half_marathon, marathon, ultra. ride: a cycling event (gran fondo, sportive, time trial). swim: an open-water swim. none: no race" },
+          race_distance_km: { type: "number", minimum: 0.4, maximum: 400, description: "Race distance in km for ultra, cycling and swim events (e.g. 50, 160, 1.5); optional for other race types" },
+          goal: { type: "string", description: "Race or training goal, e.g. \"Finish strong\", \"Sub 4-hour marathon\" or \"Sub 6 hours\"" },
+          experience: { type: "string", enum: EXPERIENCE, description: "first_triathlon: first race of this kind (the race type above); some_races: a few races; experienced: many races" },
           methodology: { type: "string", enum: ["polarised", "classic", "maf", "time_crunched", "norwegian"], description: "Training methodology the athlete chose" },
           age: { type: "number", description: "Age in years (needed for the MAF heart-rate cap)" },
           ftp_w: { type: "number", description: "Cycling FTP in watts" },
@@ -46,9 +50,9 @@ export const TOOLS = [
           injuries: { type: "string", description: "Current or recurring injuries, briefly" },
           race_date: { type: "string", description: "YYYY-MM-DD, or empty if no race is booked" },
           weekly_hours: { type: "number", description: "Hours per week available for training" },
-          long_ride_km: { type: "number", description: "Longest recent ride in km" },
+          long_ride_km: { type: "number", description: "Longest recent ride in km (for cycling and triathlon goals)" },
           long_run_km: { type: "number", description: "Longest recent run in km" },
-          swim_level: { type: "string", enum: ["beginner", "intermediate", "strong"] },
+          swim_level: { type: "string", enum: ["beginner", "intermediate", "strong"], description: "Only needed for swim and triathlon goals" },
           rest_day: { type: "string", description: "Preferred rest day, e.g. Monday" },
           long_days: { type: "array", items: { type: "string" }, description: "Days that suit long sessions, e.g. [\"Saturday\", \"Sunday\"]" },
           notes: { type: "string", description: "Injuries, constraints or goals worth remembering, in one or two sentences" },
@@ -99,7 +103,7 @@ export const TOOLS = [
               type: "object",
               properties: {
                 date: { type: "string", description: "YYYY-MM-DD" },
-                sport: { type: "string", enum: SPORTS },
+                sport: { type: "string", enum: SPORTS, description: "brick (ride then run) is for triathlon and duathlon goals" },
                 title: { type: "string", description: "e.g. \"Long ride\", \"Track intervals\"" },
                 time_of_day: { type: "string", enum: TIME_OF_DAY },
                 duration_min: { type: "number" },

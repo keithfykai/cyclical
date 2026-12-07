@@ -31,7 +31,6 @@ function Brand() {
         </svg>
         <div>
           <h1>Cyclical</h1>
-          <p>Your rides, runs and swims, and routes across Singapore</p>
         </div>
       </a>
     </header>

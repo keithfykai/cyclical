@@ -4,10 +4,12 @@
 import { useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from "react";
 import * as L from "../../lib/index.ts";
-import type { Methodology } from "../../lib/index.ts";
+import type { Methodology, RaceType } from "../../lib/index.ts";
 import type { CoachEngine, Race } from "./coachEngine.ts";
 import { todaySG } from "./appContext.ts";
-import { EXPERIENCE_LABEL, METHOD_ABOUT, METHOD_LABEL, PHASE_LABEL, RACE_LABEL, SWIM_LABEL, raceDay, sgDate } from "./labels.ts";
+import { EXPERIENCE_LABEL, METHOD_ABOUT, METHOD_LABEL, PHASE_LABEL, RACE_GROUPS, RACE_LABEL, SWIM_LABEL, raceDay, sgDate } from "./labels.ts";
+import { RACE_FILTER_LABEL, raceFields, raceInFilter } from "./races.ts";
+import type { RaceFilter } from "./races.ts";
 import { PlanCard } from "./PlanCard.tsx";
 
 export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: boolean }) {
@@ -15,7 +17,10 @@ export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: b
   const p = s.profile || {};
   const ph = L.trainingPhase(p.race_date, todaySG());
   const raceDate = p.race_date ? sgDate(p.race_date, { weekday: "short", day: "numeric", month: "long", year: "numeric" }) : "";
-  const raceType = p.race_type ? RACE_LABEL[p.race_type] : "";
+  const raceKm = L.raceDistanceKm(p);
+  const raceType = p.race_type
+    ? `${RACE_LABEL[p.race_type]}${raceKm != null && (p.race_type === "ultra" || p.race_type === "ride" || p.race_type === "swim" || p.race_distance_km != null) ? ` (${raceKm} km)` : ""}`
+    : "";
   const pr = s.plan && s.plan.sessions.length ? L.planProgress(s.plan) : null;
   const pct = pr && pr.total ? Math.round((pr.done / pr.total) * 100) : 0;
 
@@ -90,6 +95,8 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
   const p = engine.s.profile || {};
   const formRef = useRef<HTMLFormElement>(null);
   const [method, setMethod] = useState<"" | Methodology>(p.methodology || "");
+  const [raceType, setRaceType] = useState<"" | RaceType>(p.race_type || "");
+  const raceSport = L.raceSport(raceType);
   const longDays = new Set(p.long_days || []);
   const num = (id: keyof typeof p, min: number, max: number, step = 1) => (
     <input id={`pf-${id}`} name={id} type="number" inputMode="decimal" min={min} max={max} step={step} defaultValue={(p[id] as number | undefined) ?? ""} />
@@ -101,7 +108,7 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
     const val = (k: string) => (f.get(k) ?? "").toString().trim();
     const numOrClear = (k: string) => (val(k) === "" ? "" : +val(k));
     engine.saveProfile({
-      name: val("name"), race_name: val("race_name"), race_type: val("race_type"), race_date: val("race_date"), goal: val("goal"),
+      name: val("name"), race_name: val("race_name"), race_type: val("race_type"), race_distance_km: numOrClear("race_distance_km"), race_date: val("race_date"), goal: val("goal"),
       race_location: val("race_location"), race_url: val("race_url"),
       methodology: val("methodology"), age: numOrClear("age"),
       experience: val("experience"), weekly_hours: numOrClear("weekly_hours"), long_ride_km: numOrClear("long_ride_km"),
@@ -115,12 +122,29 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
     <form id="pfForm" className="pf-form" noValidate ref={formRef} onSubmit={onSubmit}>
       <fieldset>
         <legend>Race</legend>
-        <RacePicker engine={engine} formRef={formRef} />
+        <RacePicker engine={engine} formRef={formRef} onPick={setRaceType} />
         <input type="hidden" name="race_location" defaultValue={p.race_location || ""} />
         <input type="hidden" name="race_url" defaultValue={p.race_url || ""} />
         <Field id="name" label="Your first name"><input id="pf-name" name="name" defaultValue={p.name ?? ""} maxLength={60} autoComplete="given-name" /></Field>
-        <Field id="race_name" label="Race name"><input id="pf-race_name" name="race_name" defaultValue={p.race_name ?? ""} maxLength={80} placeholder="e.g. IRONMAN 70.3 Bintan" /></Field>
-        <Field id="race_type" label="Distance"><select id="pf-race_type" name="race_type" defaultValue={p.race_type ?? ""}><Options labels={RACE_LABEL} blank="Choose…" /></select></Field>
+        <Field id="race_name" label="Race name"><input id="pf-race_name" name="race_name" defaultValue={p.race_name ?? ""} maxLength={80} placeholder="e.g. IRONMAN 70.3 Bintan or Sundown Marathon" /></Field>
+        <Field id="race_type" label="Race type">
+          <select id="pf-race_type" name="race_type" defaultValue={p.race_type ?? ""} onChange={(e) => setRaceType(e.target.value as "" | RaceType)}>
+            <option value="">Choose…</option>
+            {RACE_GROUPS.map((g) => (
+              <optgroup label={g.label} key={g.label}>
+                {g.types.map((t) => <option value={t} key={t}>{RACE_LABEL[t]}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </Field>
+        {/* Always rendered (only hidden), so a saved distance isn't cleared and the picker can fill it. */}
+        <div className="pf-field" hidden={!raceSport || raceSport === "triathlon"} style={!raceSport || raceSport === "triathlon" ? { display: "none" } : undefined}>
+          <label htmlFor="pf-race_distance_km">Race distance (km)</label>
+          {num("race_distance_km", 0.4, 400, 0.1)}
+          <small>{raceType === "ultra" || raceType === "ride" || raceType === "swim"
+            ? `Needed to predict your time${raceType === "ultra" ? " (50 km if blank)" : ""}`
+            : raceType && raceType !== "none" ? "Optional: only if it isn’t the standard distance" : ""}</small>
+        </div>
         <Field id="race_date" label="Race date"><input id="pf-race_date" name="race_date" type="date" defaultValue={p.race_date || ""} /></Field>
         <Field id="goal" label="Goal"><input id="pf-goal" name="goal" defaultValue={p.goal ?? ""} maxLength={120} placeholder="e.g. Finish strong, or sub 6 hours" /></Field>
       </fieldset>
@@ -138,7 +162,7 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
         <Field id="weekly_hours" label="Hours a week">{num("weekly_hours", 1, 40, 0.5)}</Field>
         <Field id="long_ride_km" label="Longest recent ride (km)">{num("long_ride_km", 0, 400)}</Field>
         <Field id="long_run_km" label="Longest recent run (km)">{num("long_run_km", 0, 60, 0.5)}</Field>
-        <Field id="swim_level" label="Swimming"><select id="pf-swim_level" name="swim_level" defaultValue={p.swim_level ?? ""}><Options labels={SWIM_LABEL} blank="Choose…" /></select></Field>
+        <Field id="swim_level" label="Swimming" hint={raceSport === "run" || raceSport === "ride" ? "Only matters for swim or triathlon goals" : undefined}><select id="pf-swim_level" name="swim_level" defaultValue={p.swim_level ?? ""}><Options labels={SWIM_LABEL} blank="Choose…" /></select></Field>
         <Field id="rest_day" label="Rest day">
           <select id="pf-rest_day" name="rest_day" defaultValue={p.rest_day ?? ""}>
             <option value="">No preference</option>
@@ -173,24 +197,31 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
 const DEFAULT_RACE_NOTE = "Upcoming races, refreshed daily. Or type your race below.";
 
 /** Find your race: searches the coach Worker's /races list and fills in the race fields. */
-function RacePicker({ engine, formRef }: { engine: CoachEngine; formRef: RefObject<HTMLFormElement | null> }) {
+/** Short sport tag shown under a listed race (triathlon and unknown sports show none). */
+const SPORT_TAG: Record<string, string> = { duathlon: "Duathlon", aquathlon: "Aquathlon", run: "Running", ride: "Cycling", swim: "Swim" };
+
+function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef: RefObject<HTMLFormElement | null>; onPick: (type: "" | RaceType) => void }) {
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<RaceFilter>("all");
   const [matches, setMatches] = useState<Race[]>([]);
   const [active, setActive] = useState(-1);
   const [note, setNote] = useState(DEFAULT_RACE_NOTE);
   const seq = useRef(0);
 
-  async function search(q: string) {
+  async function search(q: string, sport: RaceFilter) {
     const mine = ++seq.current;
     try {
       const all = await engine.loadRaces();
       if (mine !== seq.current) return;
       const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-      const found = all.filter((r) => words.every((w) => `${r.name} ${r.location} ${r.sport}`.toLowerCase().includes(w))).slice(0, 8);
+      const pool = all.filter((r) => raceInFilter(r, sport));
+      const found = pool.filter((r) => words.every((w) => `${r.name} ${r.location} ${r.sport}`.toLowerCase().includes(w))).slice(0, 8);
       setMatches(found);
       setActive(-1);
       setNote(all.length
-        ? (found.length || !q ? `${all.length} upcoming races, refreshed daily. Or type your race below.` : "No match. Type your race below instead.")
+        ? (found.length || !q
+          ? (pool.length ? `${pool.length} upcoming ${sport === "all" ? "" : `${RACE_FILTER_LABEL[sport].toLowerCase()} `}races, refreshed daily. Or type your race below.` : "No races of this kind listed yet. Type your race below.")
+          : "No match. Type your race below instead.")
         : "No upcoming races listed yet. Type your race below.");
     } catch (err) {
       if (mine !== seq.current) return;
@@ -208,13 +239,16 @@ function RacePicker({ engine, formRef }: { engine: CoachEngine; formRef: RefObje
     };
     set("race_name", r.name);
     set("race_date", r.date);
-    set("race_type", r.race_type || ""); // unknown distance: let the athlete choose
+    const f = raceFields(r); // unknown distance: let the athlete choose
+    set("race_type", f.race_type);
+    set("race_distance_km", String(f.race_distance_km));
+    onPick(f.race_type);
     set("race_location", r.location || "");
     set("race_url", r.url || "");
     seq.current++;
     setQuery("");
     setMatches([]);
-    setNote(`Picked ${r.name} on ${raceDay(r.date)}. Press Save profile to keep it.`);
+    setNote(`Picked ${r.name} on ${raceDay(r.date)}.${f.race_type ? "" : " Choose its race type (and distance) below."} Press Save profile to keep it.`);
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -227,23 +261,31 @@ function RacePicker({ engine, formRef }: { engine: CoachEngine; formRef: RefObje
 
   return (
     <div className="pf-field pf-wide pf-race-find">
-      <label htmlFor="pf-race-find">Find your race</label>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <label htmlFor="pf-race-find">Find your race</label>
+        <select
+          id="pf-race-sport" aria-label="Race sport" value={filter} style={{ width: "auto", padding: "1px 4px", fontSize: "12px" }}
+          onChange={(e) => { const v = e.target.value as RaceFilter; setFilter(v); void search(query.trim(), v); }}
+        >
+          {(Object.keys(RACE_FILTER_LABEL) as RaceFilter[]).map((k) => <option value={k} key={k}>{RACE_FILTER_LABEL[k]}</option>)}
+        </select>
+      </div>
       <input
         id="pf-race-find" type="search" autoComplete="off" placeholder="Search upcoming races…"
         role="combobox" aria-expanded={matches.length ? "true" : "false"} aria-controls="pf-race-list"
         value={query}
-        onChange={(e) => { setQuery(e.target.value); void search(e.target.value.trim()); }}
-        onFocus={(e) => { if (!e.target.value) void search(""); }}
+        onChange={(e) => { setQuery(e.target.value); void search(e.target.value.trim(), filter); }}
+        onFocus={(e) => { if (!e.target.value) void search("", filter); }}
         onKeyDown={onKeyDown}
       />
-      <ul className="suggest" id="pf-race-list" role="listbox" hidden={!matches.length}>
+      <ul className="suggest" id="pf-race-list" role="listbox" hidden={!matches.length} style={{ top: "auto" }}>
         {matches.map((r, i) => (
           <li
             role="option" key={`${r.name}-${r.date}-${i}`} aria-selected={i === active ? "true" : "false"}
             onMouseDown={(e) => { e.preventDefault(); choose(r); }}
           >
             {r.name}
-            <small>{[raceDay(r.date), r.location, r.sport !== "triathlon" ? r.sport : ""].filter(Boolean).join(" · ")}</small>
+            <small>{[raceDay(r.date), r.location, SPORT_TAG[r.sport || ""] || ""].filter(Boolean).join(" · ")}</small>
           </li>
         ))}
       </ul>

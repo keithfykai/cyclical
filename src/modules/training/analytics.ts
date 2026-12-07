@@ -3,7 +3,8 @@
 // Ported from run_bro's activityStore computeds (weekly charts, PR detection), garminVo2.ts and
 // models/Activity.ts formatters, generalised from running to ride / run / swim.
 import type { ActivitySummary, DailyWellness, GarminSport } from "../../app/types.ts";
-import type { Profile, RaceType } from "../../lib/coach.ts";
+import { raceDistanceKm, raceSport } from "../../lib/coach.ts";
+import type { Profile, RaceSport, RaceType, TriRaceType } from "../../lib/coach.ts";
 import type { ActivityType, TrainingActivity } from "../../services/garmin/types.ts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -333,32 +334,54 @@ export function predictRuns(base: BaseEffort, targets: readonly { key: string; l
   return targets.map((t) => ({ ...t, seconds: Math.round(riegel(base.seconds, base.km, t.km)) }));
 }
 
-/** Leg distances for the coach's race types (km). */
-export const TRI_LEGS: Record<Exclude<RaceType, "none">, { swimKm: number; rideKm: number; runKm: number; label: string }> = {
+/** Leg distances for the coach's triathlon race types (km). */
+export const TRI_LEGS: Record<TriRaceType, { swimKm: number; rideKm: number; runKm: number; label: string }> = {
   sprint: { swimKm: 0.75, rideKm: 20, runKm: 5, label: "Sprint triathlon" },
   olympic: { swimKm: 1.5, rideKm: 40, runKm: 10, label: "Olympic triathlon" },
   "70.3": { swimKm: 1.9, rideKm: 90, runKm: 21.0975, label: "Ironman 70.3" },
   ironman: { swimKm: 3.8, rideKm: 180, runKm: 42.195, label: "Ironman" },
 };
 
+/** Labels for the single-sport race types. */
+const SINGLE_LABEL: Record<Exclude<RaceType, TriRaceType | "none">, string> = {
+  "5k": "5K", "10k": "10K", half_marathon: "Half marathon", marathon: "Marathon", ultra: "Ultra",
+  ride: "Cycling event", swim: "Open-water swim",
+};
+
 export interface RaceTarget {
   name: string;
   date: string | null;
+  /** The race's sport, or null when it isn't known (a named race with no type or distance). */
+  sport: RaceSport | null;
+  /** The whole race distance for a run, ride or swim event (km); null for a triathlon or when unknown. */
+  km: number | null;
   /** Run distance (the whole race for a run, the run leg for a triathlon), km. */
   runKm: number | null;
   legs: { swimKm: number; rideKm: number; runKm: number } | null;
   typeLabel: string;
 }
 
+const kmText = (km: number) => `${Math.round(km * 10) / 10} km`;
+
 /** The race chosen in the coach's profile (race picker), with its distances, or null. */
 export function raceTarget(profile: Profile | null | undefined): RaceTarget | null {
   if (!profile || (!profile.race_name && (!profile.race_type || profile.race_type === "none"))) return null;
   const name = profile.race_name || "";
   const date = profile.race_date || null;
-  if (profile.race_type && profile.race_type !== "none") {
-    const legs = TRI_LEGS[profile.race_type];
-    return { name: name || legs.label, date, runKm: legs.runKm, legs: { swimKm: legs.swimKm, rideKm: legs.rideKm, runKm: legs.runKm }, typeLabel: legs.label };
+  const type = profile.race_type;
+  const sport = raceSport(type);
+  if (sport === "triathlon") {
+    const legs = TRI_LEGS[type as TriRaceType];
+    return { name: name || legs.label, date, sport, km: null, runKm: legs.runKm, legs: { swimKm: legs.swimKm, rideKm: legs.rideKm, runKm: legs.runKm }, typeLabel: legs.label };
   }
+  if (sport) {
+    const km = raceDistanceKm(profile);
+    const base = SINGLE_LABEL[type as keyof typeof SINGLE_LABEL];
+    const fixed = type === "5k" || type === "10k" || type === "half_marathon" || type === "marathon";
+    const typeLabel = km != null && (!fixed || profile.race_distance_km != null) ? `${base} (${kmText(km)})` : base;
+    return { name: name || typeLabel, date, sport, km, runKm: sport === "run" ? km : null, legs: null, typeLabel };
+  }
+  // No race type: work out a run distance from the name, as before.
   const n = name.toLowerCase();
   let runKm: number | null = null;
   if (/half[\s-]*marathon/.test(n)) runKm = 21.0975;
@@ -367,39 +390,48 @@ export function raceTarget(profile: Profile | null | undefined): RaceTarget | nu
     const m = n.match(/(\d+(?:\.\d+)?)\s*k(?:m)?\b/);
     if (m) runKm = Number(m[1]);
   }
-  return { name, date, runKm, legs: null, typeLabel: runKm ? `${runKm} km run` : "Race" };
+  return { name, date, sport: runKm ? "run" : null, km: runKm, runKm, legs: null, typeLabel: runKm ? `${runKm} km run` : "Race" };
 }
 
 export interface RacePrediction {
   run: number | null;
   ride: number | null;
   swim: number | null;
-  /** Sum of the legs when all three are known (transitions not included). */
+  /** Sum of the legs when all three are known (triathlons only; transitions not included). */
   total: number | null;
 }
 
+/** Recent (60-day) seconds per km for outdoor rides of 10 km or more and for swims, or null. */
+export function recentRates(acts: TrainingActivity[], now = Date.now()): { ride: number | null; swim: number | null } {
+  const recent = acts.filter((a) => a.startTime > now - 60 * DAY_MS && a.startTime <= now && a.distance > 0 && a.duration > 0);
+  const rate = (xs: TrainingActivity[]) => {
+    const km = xs.reduce((s, a) => s + a.distance, 0);
+    const secs = xs.reduce((s, a) => s + (a.movingTime ?? a.duration), 0);
+    return km > 0 ? secs / km : null; // s per km
+  };
+  return {
+    ride: rate(recent.filter((a) => sportOf(a.type) === "ride" && a.distance >= 10 && !a.isIndoor)),
+    swim: rate(recent.filter((a) => sportOf(a.type) === "swim")),
+  };
+}
+
 /**
- * Predicted times for a race target: the run (leg) by Riegel from the best base effort; for
- * triathlons, the ride and swim legs at your recent (60-day) average ride speed and swim pace.
+ * Predicted times for a race target. Runs (and a triathlon's run leg) by Riegel from the best base
+ * effort; rides and swims (a cycling event, an open-water swim, or a triathlon's legs) at your recent
+ * (60-day) average outdoor ride speed and swim pace.
  */
 export function predictRace(target: RaceTarget, acts: TrainingActivity[], now = Date.now()): RacePrediction {
-  const base = bestBaseEffort(acts, now);
-  const run = base && target.runKm ? Math.round(riegel(base.seconds, base.km, target.runKm)) : null;
+  const runKm = target.legs ? target.legs.runKm : target.sport === "run" ? target.km ?? target.runKm : null;
+  const rideKm = target.legs ? target.legs.rideKm : target.sport === "ride" ? target.km : null;
+  const swimKm = target.legs ? target.legs.swimKm : target.sport === "swim" ? target.km : null;
+  const base = runKm ? bestBaseEffort(acts, now) : null;
+  const run = base && runKm ? Math.round(riegel(base.seconds, base.km, runKm)) : null;
   let ride: number | null = null;
   let swim: number | null = null;
-  if (target.legs) {
-    const recent = acts.filter((a) => a.startTime > now - 60 * DAY_MS && a.startTime <= now && a.distance > 0 && a.duration > 0);
-    const rides = recent.filter((a) => sportOf(a.type) === "ride" && a.distance >= 10 && !a.isIndoor);
-    const swims = recent.filter((a) => sportOf(a.type) === "swim");
-    const rate = (xs: TrainingActivity[]) => {
-      const km = xs.reduce((s, a) => s + a.distance, 0);
-      const secs = xs.reduce((s, a) => s + (a.movingTime ?? a.duration), 0);
-      return km > 0 ? secs / km : null; // s per km
-    };
-    const rr = rate(rides);
-    const sr = rate(swims);
-    if (rr) ride = Math.round(rr * target.legs.rideKm);
-    if (sr) swim = Math.round(sr * target.legs.swimKm);
+  if (rideKm || swimKm) {
+    const r = recentRates(acts, now);
+    if (r.ride && rideKm) ride = Math.round(r.ride * rideKm);
+    if (r.swim && swimKm) swim = Math.round(r.swim * swimKm);
   }
   const total = target.legs && run != null && ride != null && swim != null ? run + ride + swim : null;
   return { run, ride, swim, total };

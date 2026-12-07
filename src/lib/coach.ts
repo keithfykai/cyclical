@@ -14,7 +14,14 @@ const dayName = (s: unknown): Weekday | undefined => {
   return DAYS.find((d) => d.toLowerCase() === t || d.slice(0, 3).toLowerCase() === t);
 };
 
-export const RACE_TYPES = ["sprint", "olympic", "70.3", "ironman", "none"] as const;
+/** Goal race types: triathlon distances, running races, a cycling event, an open-water swim, or none. */
+export const RACE_TYPES = [
+  "sprint", "olympic", "70.3", "ironman",
+  "5k", "10k", "half_marathon", "marathon", "ultra",
+  "ride", "swim", "none",
+] as const;
+export const TRI_RACE_TYPES = ["sprint", "olympic", "70.3", "ironman"] as const;
+export const RUN_RACE_TYPES = ["5k", "10k", "half_marathon", "marathon", "ultra"] as const;
 export const SWIM_LEVELS = ["beginner", "intermediate", "strong"] as const;
 export const EXPERIENCE = ["first_triathlon", "some_races", "experienced"] as const;
 /** Training approaches the athlete can pick; the coach follows the chosen one's rules. */
@@ -22,6 +29,40 @@ export const METHODOLOGIES = ["polarised", "classic", "maf", "time_crunched", "n
 export const WEEKDAYS: readonly Weekday[] = DAYS;
 
 export type RaceType = (typeof RACE_TYPES)[number];
+export type TriRaceType = (typeof TRI_RACE_TYPES)[number];
+export type RunRaceType = (typeof RUN_RACE_TYPES)[number];
+/** The sport of a goal race. */
+export type RaceSport = "triathlon" | "run" | "ride" | "swim";
+
+/** The sport of a race type: triathlon, run, ride or swim, or null for none (or unknown). */
+export function raceSport(type: string | null | undefined): RaceSport | null {
+  if ((TRI_RACE_TYPES as readonly string[]).includes(type as string)) return "triathlon";
+  if ((RUN_RACE_TYPES as readonly string[]).includes(type as string)) return "run";
+  if (type === "ride" || type === "swim") return type;
+  return null;
+}
+
+/** Fixed distances (km) of the standard running races. */
+export const RUN_RACE_KM: Record<Exclude<RunRaceType, "ultra">, number> = { "5k": 5, "10k": 10, half_marathon: 21.0975, marathon: 42.195 };
+/** The ultra distance assumed when the athlete hasn't given one (km). */
+export const ULTRA_DEFAULT_KM = 50;
+export const RACE_DISTANCE_LIMITS = [0.4, 400] as const;
+
+/**
+ * The goal race's distance in km for a single-sport race: race_distance_km when given (an override
+ * for 5k–marathon), else the standard distance (50 km for an ultra). Null for a triathlon (its legs
+ * are fixed), none, or a ride or swim without a distance.
+ */
+export function raceDistanceKm(profile: Pick<Profile, "race_type" | "race_distance_km"> | null | undefined): number | null {
+  const type = profile?.race_type;
+  const sport = raceSport(type);
+  if (!sport || sport === "triathlon") return null;
+  const given = profile?.race_distance_km;
+  if (typeof given === "number" && given >= RACE_DISTANCE_LIMITS[0] && given <= RACE_DISTANCE_LIMITS[1]) return given;
+  if (type === "ultra") return ULTRA_DEFAULT_KM;
+  if (sport === "run") return RUN_RACE_KM[type as Exclude<RunRaceType, "ultra">];
+  return null;
+}
 export type SwimLevel = (typeof SWIM_LEVELS)[number];
 export type Experience = (typeof EXPERIENCE)[number];
 export type Methodology = (typeof METHODOLOGIES)[number];
@@ -31,6 +72,8 @@ export interface Profile {
   name?: string;
   race_name?: string;
   race_type?: RaceType;
+  /** Race distance in km: needed for an ultra, a cycling event or a swim; an override for the others. */
+  race_distance_km?: number;
   race_date?: string;
   race_location?: string;
   race_url?: string;
@@ -76,6 +119,7 @@ export function normalizeProfile(saved: Profile | null | undefined, update: Reco
   set("name", cut(u.name, 60) || undefined);
   set("race_name", cut(u.race_name, 80) || undefined);
   oneOf("race_type", RACE_TYPES);
+  set("race_distance_km", clampNum(u.race_distance_km, ...RACE_DISTANCE_LIMITS));
   set("race_date", isoDate(u.race_date));
   set("race_location", cut(u.race_location, 80) || undefined);
   set("race_url", typeof u.race_url === "string" && /^https:\/\/[^\s"<>]+$/.test(u.race_url.trim()) ? u.race_url.trim().slice(0, 300) : undefined);

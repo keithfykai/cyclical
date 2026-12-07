@@ -110,7 +110,9 @@ export default {
 
   // The morning Telegram message (cron in wrangler.toml, 21:30 UTC = 05:30 in Singapore).
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(runDaily(env, event.scheduledTime || Date.now()));
+    // Each job is isolated: one that throws (even synchronously, e.g. a missing secret) must not
+    // stop the other.
+    ctx.waitUntil(Promise.resolve().then(() => runDaily(env, event.scheduledTime || Date.now())).catch((err) => console.error("daily message failed:", err)));
     // Rebuild the upcoming race list once a day.
     ctx.waitUntil(refreshRaces(env, event.scheduledTime || Date.now()).catch((err) => console.error("race refresh failed:", err)));
   },

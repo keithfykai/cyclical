@@ -12,7 +12,7 @@ import {
   buildPointGrid, nearestPoint, trimSpurs, lineLength, weatherEmoji, parsePace, formatPace,
   nearestStops, nextBuses, taxisNear, taxiLevel, walkMinutes,
   rainLevel, rainNear, strikesNear, floodTexts, bailOuts,
-  normalizeProfile, normalizePlan, sessionActions, coachText,
+  normalizeProfile, normalizePlan, sessionActions, coachText, raceSport, raceDistanceKm, RACE_TYPES,
   authErrorMessage, userDocData, chatDocData, parseChatDoc,
   trainingPhase, planProgress, coachContext,
   mergePlanSessions, setSessionDone, stripImages, METHODOLOGIES, unionFlags,
@@ -553,4 +553,48 @@ test("unionFlags combines two networks' coverage", () => {
   assert.deepEqual(unionFlags(null, [true, false]), { flags: [true, false], fraction: 0.5 });
   assert.deepEqual(unionFlags([false], null), { flags: [false], fraction: 0 });
   assert.deepEqual(unionFlags(null, null), { flags: [], fraction: 0 });
+});
+
+test("normalizeProfile: running, cycling and swim race types and the race distance", () => {
+  for (const t of ["5k", "10k", "half_marathon", "marathon", "ultra", "ride", "swim", "sprint", "ironman", "none"]) {
+    assert.equal(normalizeProfile({}, { race_type: t }).race_type, t);
+  }
+  assert.equal(RACE_TYPES.length, 12);
+  assert.equal(normalizeProfile({}, { race_type: "trail" }).race_type, undefined);
+  assert.equal(normalizeProfile({ race_type: "marathon" }, { race_type: "duathlon" }).race_type, "marathon");
+  assert.equal(normalizeProfile({}, { race_type: "ultra", race_distance_km: 100 }).race_distance_km, 100);
+  assert.equal(normalizeProfile({}, { race_distance_km: "160.9" }).race_distance_km, 160.9);
+  assert.equal(normalizeProfile({}, { race_distance_km: 1000 }).race_distance_km, 400);
+  assert.equal(normalizeProfile({}, { race_distance_km: 0.1 }).race_distance_km, 0.4);
+  assert.equal(normalizeProfile({}, { race_distance_km: "far" }).race_distance_km, undefined);
+  assert.equal(normalizeProfile({ race_distance_km: 80 }, { race_distance_km: "" }).race_distance_km, undefined);
+  assert.equal(normalizeProfile({ race_distance_km: 80 }, { name: "Ann" }).race_distance_km, 80);
+  // An old saved triathlon profile loads unchanged.
+  const old = { race_type: "70.3", race_name: "IRONMAN 70.3 Bintan", experience: "first_triathlon", swim_level: "beginner" };
+  assert.deepEqual(normalizeProfile(old, {}), old);
+  assert.deepEqual(normalizeProfile(old, { experience: "first_triathlon" }), old);
+});
+
+test("raceSport and raceDistanceKm follow the race type", () => {
+  assert.equal(raceSport("olympic"), "triathlon");
+  assert.equal(raceSport("70.3"), "triathlon");
+  assert.equal(raceSport("half_marathon"), "run");
+  assert.equal(raceSport("ultra"), "run");
+  assert.equal(raceSport("ride"), "ride");
+  assert.equal(raceSport("swim"), "swim");
+  assert.equal(raceSport("none"), null);
+  assert.equal(raceSport(undefined), null);
+  assert.equal(raceDistanceKm({ race_type: "5k" }), 5);
+  assert.equal(raceDistanceKm({ race_type: "10k" }), 10);
+  assert.equal(raceDistanceKm({ race_type: "half_marathon" }), 21.0975);
+  assert.equal(raceDistanceKm({ race_type: "marathon" }), 42.195);
+  assert.equal(raceDistanceKm({ race_type: "marathon", race_distance_km: 42.5 }), 42.5);
+  assert.equal(raceDistanceKm({ race_type: "ultra" }), 50);
+  assert.equal(raceDistanceKm({ race_type: "ultra", race_distance_km: 100 }), 100);
+  assert.equal(raceDistanceKm({ race_type: "ride" }), null);
+  assert.equal(raceDistanceKm({ race_type: "ride", race_distance_km: 160 }), 160);
+  assert.equal(raceDistanceKm({ race_type: "swim", race_distance_km: 2.5 }), 2.5);
+  assert.equal(raceDistanceKm({ race_type: "olympic", race_distance_km: 51.5 }), null);
+  assert.equal(raceDistanceKm({ race_type: "none" }), null);
+  assert.equal(raceDistanceKm(null), null);
 });

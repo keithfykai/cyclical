@@ -273,24 +273,37 @@ function Predictions({ activities, now }: { activities: TrainingActivity[]; now:
   const race = raceTarget(profile);
   const phase = race?.date ? trainingPhase(race.date, todaySg()) : null;
   const racePred = race ? predictRace(race, activities, now) : null;
+  const forKm = race && !race.legs && race.km ? ` for ${Math.round(race.km * 10) / 10} km` : "";
+  const missing = !race ? "" : race.legs || race.km
+    ? race.sport === "ride" ? "Ride outdoors (10 km or more) in the last 60 days to predict this event."
+      : race.sport === "swim" ? "Log a swim in the last 60 days to predict this swim."
+      : "Not enough recent training to predict this race."
+    : race.sport === "ride" || race.sport === "swim" ? "Add the race distance in the coach's profile to predict this event."
+      : "Set the race type (a triathlon, 5K to ultra, cycling event or swim) in the coach's profile to predict this race.";
   return (
     <div className="tr-section">
       <h3>Race predictions</h3>
       {race && (
         <div className="tr-suggest">
           <b>{race.name}{race.date ? ` · ${race.date}` : ""}</b>
+          {race.name !== race.typeLabel && race.typeLabel !== "Race" && <span className="hint">{race.typeLabel}</span>}
           {phase && <span className="hint">{phase.phase === "done" ? "Race day has passed." : phase.days === 0 ? "Race day is today." : `${phase.weeks} week${phase.weeks === 1 ? "" : "s"} (${phase.days} days) to race day · ${phase.phase.replace("_", " ")} phase`}</span>}
           {racePred && (
             <span className="tr-row">
-              {racePred.swim != null && <span>🏊 {formatDuration(racePred.swim)}</span>}
-              {racePred.ride != null && <span>🚴 {formatDuration(racePred.ride)}</span>}
-              {racePred.run != null && <span>🏃 {formatDuration(racePred.run)}{race.legs ? "" : ` for ${race.runKm} km`}</span>}
+              {racePred.swim != null && <span>🏊 {formatDuration(racePred.swim)}{race.legs ? "" : forKm}</span>}
+              {racePred.ride != null && <span>🚴 {formatDuration(racePred.ride)}{race.legs ? "" : forKm}</span>}
+              {racePred.run != null && <span>🏃 {formatDuration(racePred.run)}{race.legs ? "" : forKm}</span>}
               {racePred.total != null && <span><b>≈ {formatDuration(racePred.total)}</b> + transitions</span>}
               {racePred.run == null && racePred.ride == null && racePred.swim == null && (
-                <span className="hint">{race.runKm == null && !race.legs ? "Set the race type (sprint, olympic, 70.3 or Ironman) in the coach's profile to predict this race." : "Not enough recent training to predict this race."}</span>
+                <span className="hint">{missing}</span>
               )}
             </span>
           )}
+          {race.sport === "run" && !race.legs && race.km != null && race.km > 42.195 && racePred?.run != null && (
+            <span className="hint">Riegel's formula is optimistic beyond the marathon: expect an ultra to take longer, more so on trails or with climbing.</span>
+          )}
+          {race.sport === "ride" && racePred?.ride != null && <span className="hint">From your 60-day average outdoor ride speed; drafting, climbing and pacing on the day will change it.</span>}
+          {race.sport === "swim" && racePred?.swim != null && <span className="hint">From your 60-day average swim pace; open water, currents and a wetsuit will change it.</span>}
         </div>
       )}
       {base ? (
@@ -304,7 +317,7 @@ function Predictions({ activities, now }: { activities: TrainingActivity[]; now:
           </table>
           <p className="hint">Riegel's formula from your best recent run: {base.km.toFixed(1)} km in {formatDuration(base.seconds)} on {dateLabel(base.date)}.{race?.legs ? " Triathlon ride and swim legs use your 60-day average speed and pace." : ""}</p>
         </>
-      ) : <p className="hint">Run 3 km or more to get race-time predictions.</p>}
+      ) : <p className="hint">Run 3 km or more to get running race-time predictions.</p>}
       {!race && <p className="hint">Pick a race in the coach's profile to see a prediction and the weeks to race day.</p>}
     </div>
   );

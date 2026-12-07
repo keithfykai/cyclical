@@ -1,1 +1,26 @@
-[]
+[
+  {
+    "id": "cur-2027-03-21-2xu-singapore-compression-run",
+    "name": "2XU Singapore Compression Run 2027",
+    "date": "2027-03-21",
+    "sport": "run",
+    "race_type": null,
+    "distance_km": null,
+    "location": "F1 Pit Building, Singapore",
+    "country": "SG",
+    "url": "https://2xurun.com/",
+    "source": "Official race page (2xurun.com), checked 2026-12-07"
+  },
+  {
+    "id": "cur-2027-05-23-uwsm-ftc-run",
+    "name": "UWSM & FTC Run 2027",
+    "date": "2027-05-23",
+    "sport": "run",
+    "race_type": null,
+    "distance_km": null,
+    "location": "Singapore",
+    "country": "SG",
+    "url": "https://unitedworldsport.sg/upcoming-events/",
+    "source": "Organiser's page (United World Sports Management), checked 2026-12-07"
+  }
+]

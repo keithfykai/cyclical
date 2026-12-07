@@ -1,6 +1,6 @@
 # Cyclical
 
-A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. Swim mode lists the nearest public swimming pools, and a separate section lists ActiveSG gyms. It's built for triathlon training, up to IRONMAN distance, and is not affiliated with IRONMAN.
+A web app that plans cycling and running training routes in Singapore from a start point, an optional finish, a target distance and an optional elevation gain. Swim mode lists the nearest public swimming pools, and a separate section lists ActiveSG gyms. It's built for running races (5K to ultra), cycling events, open-water swims and triathlons up to IRONMAN distance, and is not affiliated with IRONMAN or any race organiser.
 
 This is the React 19 + TypeScript (strict) rebuild of the original vanilla-JS app. It keeps the same features, copy, data sources and algorithms, and adds Garmin training features (see [Training and Garmin](#training-and-garmin)). [ARCHITECTURE.md](ARCHITECTURE.md) covers the module layout, the shared store, the services and the localStorage keys.
 
@@ -133,7 +133,8 @@ In the AI Coach's **My profile**:
   - **Low heart rate (MAF):** after Phil Maffetone; the cap is 180 minus your age, so add your age to the profile.
   - **Time-crunched:** after Chris Carmichael.
   - **Norwegian threshold:** after Olav Aleksander Bu's coaching, scaled for age-groupers.
-- **Find your race:** searches upcoming races from the coach Worker's `/races` list, refreshed daily. It covers Triathlon Singapore's calendar plus a curated list for IRONMAN and 70.3 events (see `coach-worker/README.md`). Picking a race fills in its name, date, distance (when clear), location and website.
+- **Find your race:** searches upcoming races from the coach Worker's `/races` list, refreshed daily. It covers Triathlon Singapore's calendar plus a hand-curated list (`coach-worker/src/races-curated.json`) of running, cycling and swim events checked on their official pages. A sport filter (All, Triathlon, Running, Cycling, Swim) narrows it. Picking a race fills in its name, date, race type and distance (when clear), location and website; you can also type any race by hand.
+- **Race types:** Triathlon (sprint, olympic, 70.3, IRONMAN), Running (5K, 10K, half marathon, marathon, ultra), Cycling event and Open-water swim, with a race distance for ultras, cycling and swim events. The coach plans around the race's sport.
 
 ## Ride preferences and light/dark mode
 
@@ -240,7 +241,7 @@ The key and the synced data stay in this browser: localStorage (`garmin:*` keys)
 - **Training load:** 7-day acute load against the 28-day weekly average, using Garmin's training load (or training time when there is none).
 - **Trends over 12 weeks:** ride speed, run pace, swim pace and average heart rate.
 - **VO2 max** from Garmin, for running and cycling.
-- **Race predictions:** Riegel's formula from your best recent run of 3 km or more. With a race picked in the coach's profile, it also shows the weeks to race day, the training phase, and for triathlons the ride and swim legs from your 60-day averages.
+- **Race predictions:** Riegel's formula from your best recent run of 3 km or more. With a race picked in the coach's profile, it also shows the weeks to race day and the training phase. Running races use Riegel for the race distance (optimistic beyond the marathon); cycling and swim events use your 60-day average speed or pace; triathlons show each leg.
 - **Insights, recent activities and personal records.**
 
 ### Readiness in the planner
