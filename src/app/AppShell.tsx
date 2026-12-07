@@ -5,6 +5,7 @@
 import { SlotProvider, SlotTarget } from "./slots.tsx";
 import { useAppState } from "./store.ts";
 import { openView } from "./views.ts";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { PanelView } from "./types.ts";
 import { Card } from "../shared/Card.tsx";
@@ -101,6 +102,42 @@ function View({ name, children }: { name: PanelView; children: ReactNode }) {
   return <div className="view" data-view={name} hidden={view !== name}>{children}</div>;
 }
 
+/**
+ * The top-right buttons. On wide screens they sit in a row; on phones they fold into a hamburger
+ * menu (a vertical list) that closes after a choice, on Escape or on a click outside it.
+ */
+function TopMenu({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("pointerdown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open]);
+  return (
+    <div className="top-actions" ref={ref}>
+      <button
+        type="button" className="menu-toggle" aria-label={open ? "Close menu" : "Menu"}
+        aria-expanded={open} aria-controls="topMenu" onClick={() => setOpen(!open)}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d={open ? "M6 6l12 12M18 6L6 18" : "M4 7h16M4 12h16M4 17h16"} />
+        </svg>
+      </button>
+      {/* A click on any menu item closes the menu (the theme switch keeps it open, to try both). */}
+      <div
+        className="top-menu" id="topMenu" data-open={open ? "true" : "false"}
+        onClick={(e) => { if ((e.target as HTMLElement).closest("button:not(.theme-btn)")) setOpen(false); }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function AppShell() {
   return (
     <SlotProvider>
@@ -128,12 +165,12 @@ export function AppShell() {
 
       <main className="map-wrap">
         <SlotTarget name="planner.map" />
-        <div className="top-actions">
+        <TopMenu>
           <ThemeToggle />
           <SlotTarget name="topbar.account" />
           <SlotTarget name="topbar.coach" />
           <ViewButtons />
-        </div>
+        </TopMenu>
         <SlotTarget name="account.dialog" />
         <SlotTarget name="coach.panel" />
         <SlotTarget name="planner.gyms" />

@@ -629,3 +629,34 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .auth-profile { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin: 6px 0; padding: 14px 0; }
 .auth-profile h3 { margin: 0; font-size: 16px; }
 .home-saved p { margin: 0; }
+
+/* ---------- Top bar: row on wide screens, hamburger menu on phones ---------- */
+.top-menu { display: contents; }
+.menu-toggle { display: none; }
+@media (max-width: 560px) {
+  .top-actions { left: auto; }
+  .menu-toggle {
+    display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  }
+  .menu-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+  .menu-toggle:focus-visible { outline: 3px solid var(--focus, #2f7be8); outline-offset: 2px; }
+  .top-menu {
+    display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 6;
+    flex-direction: column; align-items: stretch; gap: 6px; min-width: 200px; padding: 8px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.4);
+  }
+  .top-menu[data-open="true"] { display: flex; }
+  .top-menu .slot { display: contents; }
+  /* Every item is a full-width row with its name showing. */
+  .top-menu button { width: 100%; justify-content: flex-start; box-shadow: none; }
+  .top-menu .theme-btn, .top-menu .account-btn.signed-in, .top-menu .view-btn {
+    display: flex; align-items: center; gap: 8px; width: 100%; height: auto; padding: 9px 12px; border-radius: 999px;
+  }
+  .top-menu .view-btn span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .top-menu .theme-btn::after { content: "Light / dark"; font: 600 14px var(--font-ui); }
+  .top-menu .account-btn.signed-in::after { content: "Account"; font: 600 14px var(--font-ui); }
+  .top-menu .account-btn.signed-in .avatar, .top-menu .account-btn.signed-in img { width: 22px; height: 22px; flex: none; }
+}
