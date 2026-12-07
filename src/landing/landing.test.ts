@@ -7,7 +7,7 @@ import { Landing } from "./Landing.tsx";
 const html = renderToStaticMarkup(createElement(Landing));
 
 test("renders every section with its anchor", () => {
-  for (const id of ["top", "features", "coach", "garmin", "how"]) expect(html).toContain(`id="${id}"`);
+  for (const id of ["top", "dashboard", "features", "coach", "how"]) expect(html).toContain(`id="${id}"`);
   for (const href of ["#top", "#features", "#coach", "#how"]) expect(html).toContain(`href="${href}"`);
 });
 

@@ -185,3 +185,23 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; }
   .final { border-radius: 20px; padding: 56px 20px; }
   .mark span { font-size: 17px; }
 }
+
+/* Hero map: a real Mapbox static image of the example loop, always 500 × 440 (scaled down
+   proportionally only when the screen is narrower than that). */
+.preview-map {
+  width: min(500px, 100%); height: auto; aspect-ratio: 500 / 440; justify-self: center;
+  background: #1b1d22;
+}
+.preview-map .map-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.preview-map .map-light { display: none; }
+:root[data-theme="light"] .preview-map .map-dark { display: none; }
+:root[data-theme="light"] .preview-map .map-light { display: block; }
+:root[data-theme="light"] .preview-map { background: #e9e6df; }
+/* Let the hero's grid columns shrink below the map's 500px on narrow screens. */
+.hero > * { min-width: 0; }
+/* Keep the Mapbox logo (bottom left) and attribution (bottom right) visible. */
+.preview-map .chip-stats { bottom: 34px; }
+@media (max-width: 640px) {
+  .preview-map { aspect-ratio: 500 / 440; }
+  .preview-map .chip-stats { bottom: 30px; }
+}
