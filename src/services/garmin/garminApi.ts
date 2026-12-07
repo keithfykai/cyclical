@@ -7,8 +7,8 @@
  * response schemas for the Personal API, so the response types below list the Garmin Connect
  * fields we read and mark them optional; the mapper tolerates any of them being missing.
  *
- * Not ported (the proxy's allow-list doesn't include them): fetchActivity (/activity-service),
- * downloadActivityFile (/download-service, FIT files) and fetchDailyStress.
+ * Not ported (the proxy's allow-list doesn't include them): fetchActivity (/activity-service)
+ * and fetchDailyStress.
  */
 import { getValidAccessToken, requireProxy } from "./garminAuth.ts";
 
@@ -146,6 +146,21 @@ export async function fetchAllActivities(
     if (batch.length < PAGE) break;
   }
   return all;
+}
+
+/**
+ * The original activity file as bytes (normally a ZIP holding one .fit), for splits and the GPS
+ * track. Accept header as in Garmin's client (download_activity).
+ */
+export async function downloadActivityFile(activityId: number | string): Promise<Uint8Array> {
+  const id = String(activityId);
+  if (!/^[1-9]\d{0,19}$/.test(id)) throw new GarminApiError("Invalid Garmin activity id.");
+  const resp = await request(`/download-service/files/activity/${id}`, {
+    accept: "application/zip, application/x-zip-compressed, application/octet-stream",
+  });
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  if (!bytes.length) throw new GarminApiError("Garmin returned an empty activity file.");
+  return bytes;
 }
 
 // ─── Health / wellness endpoints ────────────────────────────────────────────

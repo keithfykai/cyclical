@@ -186,7 +186,7 @@ Line numbers are from `cycle-routes/app.js` (1825 lines). Each range belongs to 
 
 - Garmin connection, wellness, readiness and activity summaries.
 - run_bro (`src/stores/garminStore.ts`, `src/services/garmin/*`, `src/utils/readiness.ts`, `src/models/*`) is the reference.
-- `@types/web-bluetooth` and `fflate` are installed (for example, for FIT file import).
+- `@types/web-bluetooth`; `fflate` + `@garmin/fitsdk` (Garmin's FIT decoder, FIT Protocol License) for activity files: `src/services/garmin/garminFitParser.ts` (pure, ported from run_bro), `activityDetails.ts` (download + IndexedDB store `cyclical-garmin/activityDetails`), `src/modules/training/ActivityDetail.tsx` + `trackLayer.ts` (splits table, `garmin-track` map layer re-added on `mapStyleVersion`).
 - The proxy URL is `CFG.GARMIN_PROXY_URL`.
 - Writes `store.garmin`. Exposes `TrainingService.coachSummary()`.
 

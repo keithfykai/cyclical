@@ -19,6 +19,7 @@ import {
 import { TrendLine, StackedBars } from "./Charts.tsx";
 import { buildCoachSummary } from "./coachSummary.ts";
 import { coachProfileAndPlan, todaySg } from "./coachData.ts";
+import { ActivityDetail } from "./ActivityDetail.tsx";
 import { GarminKeyCard } from "./GarminKeyCard.tsx";
 import { getTrainingData, initGarmin, isStale, syncGarmin, syncIfStale } from "./garminSync.ts";
 import { useReadinessSuggestion, useTrainingData } from "./hooks.ts";
@@ -174,7 +175,11 @@ function Dashboard({ activities, wellness }: { activities: TrainingActivity[]; w
   const vRide = useMemo(() => garminVo2(activities, wellness, "ride"), [activities, wellness]);
   const prs = useMemo(() => personalRecords(activities), [activities]);
   const insights = useMemo(() => generateInsights(activities, now), [activities, now]);
-  const recent = useMemo(() => [...activities].sort((a, b) => b.startTime - a.startTime).slice(0, 5), [activities]);
+  const recent = useMemo(() => [...activities].sort((a, b) => b.startTime - a.startTime).slice(0, 8), [activities]);
+  const { detailIds, detailsPending } = useTrainingData();
+  const withDetails = useMemo(() => new Set(detailIds), [detailIds]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const open = openId ? activities.find((a) => a.id === openId) ?? null : null;
 
   if (!activities.length) return <p className="hint">No Garmin activities synced yet.</p>;
   const thisWeek = weeks[weeks.length - 1];
@@ -267,9 +272,15 @@ function Dashboard({ activities, wellness }: { activities: TrainingActivity[]; w
               const rate = sport === "ride" ? (a.avgSpeed ? `${a.avgSpeed.toFixed(1)} km/h` : "")
                 : sport === "run" ? (a.avgPace ? `${formatPace(a.avgPace)}/km` : "")
                 : sport === "swim" && a.distance ? `${formatPace(a.avgPace / 10)}/100m` : "";
+              const has = withDetails.has(a.id);
               return (
-                <tr key={a.id}>
-                  <th scope="row">{SPORT_EMOJI[sport]} {a.name}<br /><span className="meta">{dateLabel(a.startTime)}</span></th>
+                <tr key={a.id} className={openId === a.id ? "open" : undefined}>
+                  <th scope="row">
+                    <button type="button" className="tr-act" aria-expanded={openId === a.id} onClick={() => setOpenId(openId === a.id ? null : a.id)}>
+                      {SPORT_EMOJI[sport]} {a.name}
+                    </button>
+                    <br /><span className="meta">{dateLabel(a.startTime)}{has ? " · splits & map" : ""}</span>
+                  </th>
                   <td className="num">{a.distance ? (sport === "swim" ? `${Math.round(a.distance * 1000)} m` : `${a.distance.toFixed(1)} km`) : ""}</td>
                   <td className="num">{formatDuration(a.duration)}</td>
                   <td className="num">{rate}{a.avgHeartRate ? <><br /><span className="meta">{a.avgHeartRate} bpm</span></> : null}</td>
@@ -278,6 +289,8 @@ function Dashboard({ activities, wellness }: { activities: TrainingActivity[]; w
             })}
           </tbody>
         </table>
+        {detailsPending > 0 && <p className="hint">Downloading splits and GPS tracks from Garmin… {detailsPending} left.</p>}
+        {open && <ActivityDetail key={open.id} activity={open} onClose={() => setOpenId(null)} />}
       </div>
 
       {prs.length > 0 && (

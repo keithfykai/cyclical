@@ -5,7 +5,7 @@
 //
 // Differences from run_bro:
 //  - No sign-in requirement (run_bro needed Firestore for activities; here they stay in this browser).
-//  - No FIT-file enrichment (splits/GPS): /download-service isn't on the proxy's allow-list.
+//  - FIT enrichment covers rides as well as runs, and the details go to IndexedDB, not Firestore.
 //  - Also fetches HR zones and the profile's birth date (for live HR zones).
 import { getAppState, updateSlice } from "../../app/store.ts";
 import type { DailyWellness, GarminState } from "../../app/types.ts";
@@ -21,6 +21,10 @@ import {
   mapSleep, mapVo2, mergeWellness,
 } from "../../services/garmin/garminMapper.ts";
 import type { GarminZoneSet } from "../../services/garmin/garminMapper.ts";
+import { GarminApiError } from "../../services/garmin/garminApi.ts";
+import {
+  clearActivityDetails, fetchActivityDetails, putActivityDetails, storedDetailIds,
+} from "../../services/garmin/activityDetails.ts";
 import type { TrainingActivity } from "../../services/garmin/types.ts";
 import { activityRollup, DAY_MS } from "./analytics.ts";
 import { readinessFromWellness } from "./readiness.ts";
@@ -32,6 +36,11 @@ const CURSOR_OVERLAP_DAYS = 2;
 /** Wellness history kept and charted. Garmin caps sleep/body-battery ranges at 31 days a call. */
 const WELLNESS_DAYS = 90;
 const WELLNESS_CHUNK_DAYS = 28;
+/** FIT enrichment (splits + GPS track): recent outdoor runs and rides only, newest first. */
+const DETAIL_LOOKBACK_DAYS = 90;
+const MAX_DETAILS_PER_SYNC = 20;
+const DETAIL_CONCURRENCY = 3;
+const DETAIL_TYPES = new Set(["running", "trail_running", "cycling"]);
 /** Auto-sync when the page opens and the last sync is older than this. */
 export const STALE_AFTER_MS = 15 * 60 * 1000;
 
@@ -47,11 +56,15 @@ export interface TrainingData {
   connecting: boolean;
   progress: number;
   configured: boolean;
+  /** Activity ids with splits + a GPS track stored in IndexedDB. */
+  detailIds: string[];
+  /** Activity files still downloading in the current sync (0 when idle). */
+  detailsPending: number;
 }
 
 let data: TrainingData = {
   activities: [], zones: [], garminAge: null, athleteName: null, maskedKey: "", connecting: false, progress: 0,
-  configured: false,
+  configured: false, detailIds: [], detailsPending: 0,
 };
 const listeners = new Set<() => void>();
 
@@ -89,6 +102,7 @@ export function initGarmin(): void {
     maskedKey: maskApiKey(key),
     configured: !!garminProxyBase(),
   });
+  void storedDetailIds().then((ids) => setData({ detailIds: [...ids] }));
   setGarmin({
     connected: !!key,
     lastSync,
@@ -169,6 +183,9 @@ export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Pro
     await syncWellness().catch((e: unknown) => {
       wellnessError = `Activities synced, but health data failed: ${errMsg(e, String(e))}`;
     });
+    // Splits + GPS tracks from the original files. Failures never fail the sync.
+    await enrichDetails(activities, now).catch(() => undefined);
+
     // HR zones are optional (fallback: profile max HR or 220 − age).
     try {
       const zones = mapHrZones(await fetchHeartRateZones());
@@ -194,6 +211,45 @@ export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Pro
 export async function syncIfStale(): Promise<void> {
   initGarmin();
   if (getAppState().garmin.connected && isStale()) await syncGarmin();
+}
+
+/** Activities that should get splits + a GPS track and don't have them yet, newest first. */
+export function detailCandidates(activities: TrainingActivity[], stored: Set<string>, now: number): TrainingActivity[] {
+  const cutoff = now - DETAIL_LOOKBACK_DAYS * DAY_MS;
+  return activities
+    .filter((a) => a.garminId && DETAIL_TYPES.has(a.type) && !a.isIndoor && a.distance > 0 && a.startTime >= cutoff && !stored.has(a.id))
+    .sort((a, b) => b.startTime - a.startTime)
+    .slice(0, MAX_DETAILS_PER_SYNC);
+}
+
+async function enrichDetails(activities: TrainingActivity[], now: number): Promise<void> {
+  const stored = await storedDetailIds();
+  const queue = detailCandidates(activities, stored, now);
+  if (!queue.length) {
+    setData({ detailIds: [...stored] });
+    return;
+  }
+  setData({ detailsPending: queue.length });
+  let rateLimited = false;
+  const worker = async () => {
+    while (queue.length && !rateLimited) {
+      const a = queue.shift()!;
+      try {
+        const details = await fetchActivityDetails(a.id, a.garminId!);
+        if (await putActivityDetails(details)) {
+          stored.add(a.id);
+          setData({ detailIds: [...stored] });
+        }
+      } catch (e) {
+        // One bad file never stops the others; a rate limit stops this round.
+        if (e instanceof GarminApiError && e.status === 429) rateLimited = true;
+      } finally {
+        setData({ detailsPending: Math.max(0, data.detailsPending - 1) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: DETAIL_CONCURRENCY }, worker));
+  setData({ detailsPending: 0 });
 }
 
 async function syncWellness(): Promise<void> {
@@ -233,7 +289,8 @@ export function disconnectGarmin(): void {
   for (const k of [GARMIN_KEYS.lastSync, GARMIN_KEYS.cursor, GARMIN_KEYS.athlete, GARMIN_KEYS.wellness, GARMIN_KEYS.activities, GARMIN_KEYS.hrZones, GARMIN_KEYS.profile]) {
     writeStorage(k, null);
   }
-  setData({ activities: [], zones: [], garminAge: null, athleteName: null, maskedKey: "", progress: 0, connecting: false });
+  void clearActivityDetails();
+  setData({ activities: [], zones: [], garminAge: null, athleteName: null, maskedKey: "", progress: 0, connecting: false, detailIds: [], detailsPending: 0 });
   setGarmin({ connected: false, syncing: false, lastSync: null, error: null, readiness: null, wellness: [], activities: null });
 }
 

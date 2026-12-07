@@ -8,6 +8,7 @@ import {
 import { buildCoachSummary } from "./coachSummary.ts";
 import { readinessFromWellness } from "./readiness.ts";
 import { suggestTarget } from "./suggestion.ts";
+import { detailCandidates } from "./garminSync.ts";
 
 const NOW = new Date(2026, 11, 7, 12, 0, 0).getTime(); // Monday 7 Dec 2026, noon local
 
@@ -231,5 +232,30 @@ describe("insights (run_bro insightsStore)", async () => {
   it("nudges when there are no runs this week", () => {
     expect(generateInsights([act({ daysAgo: 10, distance: 5, avgPace: 300 })], NOW).map((i) => i.title)).toEqual(["Get Back on Track"]);
     expect(generateInsights([], NOW)).toEqual([]);
+  });
+});
+
+describe("detailCandidates (which activities get splits + a GPS track)", () => {
+  const NOW = Date.UTC(2026, 11, 7);
+  const act = (id: string, type: TrainingActivity["type"], daysAgo: number, extra: Partial<TrainingActivity> = {}): TrainingActivity => ({
+    id, name: id, type, startTime: NOW - daysAgo * 86_400_000, endTime: NOW, distance: 10, duration: 3600, avgPace: 360,
+    source: "garmin", garminId: id.replace("garmin_", ""), ...extra,
+  });
+  it("picks recent outdoor runs and rides, newest first, skipping stored, indoor, swims and old ones", () => {
+    const list = [
+      act("garmin_1", "running", 3),
+      act("garmin_2", "cycling", 1),
+      act("garmin_3", "swimming", 1),
+      act("garmin_4", "running", 2, { isIndoor: true }),
+      act("garmin_5", "trail_running", 120),
+      act("garmin_6", "running", 5),
+      act("garmin_7", "running", 4, { garminId: undefined }),
+    ];
+    const ids = detailCandidates(list, new Set(["garmin_6"]), NOW).map((a) => a.id);
+    expect(ids).toEqual(["garmin_2", "garmin_1"]);
+  });
+  it("caps one sync at 20 downloads", () => {
+    const many = Array.from({ length: 30 }, (_, i) => act(`garmin_${i + 1}`, "running", i % 60));
+    expect(detailCandidates(many, new Set(), NOW)).toHaveLength(20);
   });
 });

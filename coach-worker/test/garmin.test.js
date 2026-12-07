@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isAllowedGarminPath, garminUpstreamPath, handleGarmin, GARMIN_TOKEN_PATH, GARMIN_BASE_URL } from "../src/garmin.js";
+import { isAllowedGarminPath, garminUpstreamPath, handleGarmin, safeGarminRedirect, GARMIN_TOKEN_PATH, GARMIN_BASE_URL } from "../src/garmin.js";
 
 const CORS = { "access-control-allow-origin": "https://keithfykai.github.io", "access-control-allow-headers": "content-type", vary: "Origin" };
 
@@ -14,6 +14,7 @@ test("allow-list accepts exactly the endpoints the app uses", () => {
   assert.equal(isAllowedGarminPath("GET", "/usersummary-service/v2/dailysummaries"), true);
   assert.equal(isAllowedGarminPath("GET", "/biometric-service/heartRateZones/v2"), true);
   assert.equal(isAllowedGarminPath("GET", "/userprofile-service/userprofile/settings"), true);
+  assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity/123456789"), true);
 });
 
 test("allow-list rejects other paths, methods and tricks", () => {
@@ -23,7 +24,15 @@ test("allow-list rejects other paths, methods and tricks", () => {
   assert.equal(isAllowedGarminPath("DELETE", "/biometric-service/heartRateZones/v2"), false);
   // Not on the list (run_bro has these, the proxy doesn't).
   assert.equal(isAllowedGarminPath("GET", "/activity-service/activity/123"), false);
-  assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity/123"), false);
+  // Activity downloads: one positive integer id, GET only.
+  assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity"), false);
+  assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity/0"), false);
+  assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity/-1"), false);
+  assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity/12a"), false);
+  assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity/1/2"), false);
+  assert.equal(isAllowedGarminPath("GET", "/download-service/files/activity/../123"), false);
+  assert.equal(isAllowedGarminPath("POST", "/download-service/files/activity/123"), false);
+  assert.equal(isAllowedGarminPath("GET", "/download-service/files/tcx/123"), false);
   assert.equal(isAllowedGarminPath("GET", "/usersummary-service/stats/stress/daily/2026-11-01/2026-11-02"), false);
   // Raw prefix matches that aren't whole segments, or extra segments.
   assert.equal(isAllowedGarminPath("GET", "/usersummary-service/v2/dailysummariesX"), false);
@@ -119,4 +128,59 @@ test("upstream redirects and network errors don't leak details", async () => {
   const r2 = await handleGarmin(new Request("https://w.example/garmin/biometric-service/heartRateZones/v2", { headers: { authorization: "Bearer secret" } }), CORS, boom);
   assert.equal(r2.status, 502);
   assert.doesNotMatch(await r2.text(), /secret/);
+});
+
+function seqFetch(...responses) {
+  const calls = [];
+  const fn = async (url, init) => { calls.push({ url, init }); return responses.shift(); };
+  fn.calls = calls;
+  return fn;
+}
+
+test("activity download streams the binary body back", async () => {
+  const bytes = new Uint8Array([0x50, 0x4b, 3, 4, 9, 9]);
+  const f = stubFetch(new Response(bytes, { status: 200, headers: { "content-type": "application/zip" } }));
+  const res = await handleGarmin(new Request("https://w.example/garmin/download-service/files/activity/42", { headers: { authorization: "Bearer t", accept: "application/zip" } }), CORS, f);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "application/zip");
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes);
+  assert.equal(f.calls[0].url, `${GARMIN_BASE_URL}/download-service/files/activity/42`);
+});
+
+test("activity download follows one redirect on garmin.com, without the bearer token", async () => {
+  const f = seqFetch(
+    new Response(null, { status: 302, headers: { location: "https://files.garmin.com/a/42.zip?sig=x" } }),
+    new Response(new Uint8Array([1, 2]), { status: 200, headers: { "content-type": "application/zip" } }),
+  );
+  const res = await handleGarmin(new Request("https://w.example/garmin/download-service/files/activity/42", { headers: { authorization: "Bearer secret", accept: "application/zip" } }), CORS, f);
+  assert.equal(res.status, 200);
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[1].url, "https://files.garmin.com/a/42.zip?sig=x");
+  assert.deepEqual(f.calls[1].init.headers, { accept: "application/zip" });
+});
+
+test("activity download refuses redirects off garmin.com and only follows one hop", async () => {
+  const off = seqFetch(new Response(null, { status: 302, headers: { location: "https://evil.example/x" } }));
+  const r1 = await handleGarmin(new Request("https://w.example/garmin/download-service/files/activity/42", { headers: { authorization: "Bearer t" } }), CORS, off);
+  assert.equal(r1.status, 502);
+  assert.equal(off.calls.length, 1);
+  const twice = seqFetch(
+    new Response(null, { status: 302, headers: { location: "https://a.garmin.com/1" } }),
+    new Response(null, { status: 302, headers: { location: "https://b.garmin.com/2" } }),
+  );
+  const r2 = await handleGarmin(new Request("https://w.example/garmin/download-service/files/activity/42", { headers: { authorization: "Bearer t" } }), CORS, twice);
+  assert.equal(r2.status, 502);
+  assert.equal(twice.calls.length, 2);
+  assert.equal(r2.headers.get("location"), null);
+});
+
+test("safeGarminRedirect only allows https on garmin.com", () => {
+  const base = `${GARMIN_BASE_URL}/download-service/files/activity/1`;
+  assert.equal(safeGarminRedirect("https://garmin.com/x", base), "https://garmin.com/x");
+  assert.equal(safeGarminRedirect("/other/path", base), `${GARMIN_BASE_URL}/other/path`);
+  assert.equal(safeGarminRedirect("http://files.garmin.com/x", base), null);
+  assert.equal(safeGarminRedirect("https://garmin.com.evil.example/x", base), null);
+  assert.equal(safeGarminRedirect("https://evilgarmin.com/x", base), null);
+  assert.equal(safeGarminRedirect("https://user:pw@files.garmin.com/x", base), null);
+  assert.equal(safeGarminRedirect(null, base), null);
 });

@@ -4,6 +4,7 @@
 // {worker}/garmin/<path> and this forwards the request to personal.connectapi.garmin.com.
 // It is deliberately narrow:
 //   - only the exact endpoints the app uses (an allow-list matched on whole path segments),
+//   - activity-file downloads may follow one redirect, and only to https on garmin.com,
 //   - only POST for the token exchange and GET for everything else,
 //   - only the Authorization and Accept headers go upstream; only the body, status and
 //     content-type come back,
@@ -14,10 +15,13 @@ export const GARMIN_BASE_URL = "https://personal.connectapi.garmin.com";
 export const GARMIN_TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ACTIVITY_ID = /^[1-9]\d{0,19}$/;
+export const GARMIN_DOWNLOAD_PATH = "/download-service/files/activity";
 
 /**
  * The allow-list. `exact` paths take only a query string; `dated` paths take exactly two
- * YYYY-MM-DD segments ({start}/{end}) after the prefix.
+ * YYYY-MM-DD segments ({start}/{end}) after the prefix; `id` paths take exactly one positive
+ * integer segment (an activity id).
  */
 export const GARMIN_ROUTES = Object.freeze([
   { method: "POST", path: GARMIN_TOKEN_PATH, kind: "exact" },
@@ -29,6 +33,8 @@ export const GARMIN_ROUTES = Object.freeze([
   { method: "GET", path: "/usersummary-service/v2/dailysummaries", kind: "exact" },
   { method: "GET", path: "/biometric-service/heartRateZones/v2", kind: "exact" },
   { method: "GET", path: "/userprofile-service/userprofile/settings", kind: "exact" },
+  // Original activity file (ZIP holding a .fit) for splits and the GPS track.
+  { method: "GET", path: GARMIN_DOWNLOAD_PATH, kind: "id" },
 ]);
 
 /**
@@ -49,6 +55,10 @@ export function isAllowedGarminPath(method, path) {
     if (r.kind === "dated" && path.startsWith(r.path + "/")) {
       const rest = path.slice(r.path.length + 1).split("/");
       if (rest.length === 2 && rest.every((d) => DATE.test(d))) return true;
+    }
+    if (r.kind === "id" && path.startsWith(r.path + "/")) {
+      const rest = path.slice(r.path.length + 1).split("/");
+      if (rest.length === 1 && ACTIVITY_ID.test(rest[0])) return true;
     }
   }
   return false;
@@ -95,6 +105,19 @@ export async function handleGarmin(request, cors, fetchImpl = fetch) {
       redirect: "manual",
       signal: AbortSignal.timeout(30_000),
     });
+    // Activity files may be served from a signed URL elsewhere on Garmin's domain. Follow one
+    // such redirect, without the Authorization header (a signed URL doesn't need it).
+    if (isRedirect(res.status) && upstream.startsWith(GARMIN_DOWNLOAD_PATH + "/")) {
+      const next = safeGarminRedirect(res.headers.get("location"), GARMIN_BASE_URL + upstream);
+      if (next) {
+        res = await fetchImpl(next, {
+          method: "GET",
+          headers: accept ? { accept } : {},
+          redirect: "manual",
+          signal: AbortSignal.timeout(30_000),
+        });
+      }
+    }
   } catch {
     // Deliberately no details: they could echo the request.
     return plain("Garmin could not be reached.", 502, headers);
@@ -103,8 +126,27 @@ export async function handleGarmin(request, cors, fetchImpl = fetch) {
   const type = res.headers.get("content-type");
   if (type) out["content-type"] = type;
   // A redirect would point the browser somewhere we haven't vetted: report it as an error.
-  const status = res.status >= 300 && res.status < 400 ? 502 : res.status;
+  const status = isRedirect(res.status) ? 502 : res.status;
   return new Response(status === 502 && res.status !== 502 ? null : res.body, { status, headers: out });
+}
+
+const isRedirect = (status) => status >= 300 && status < 400;
+
+/**
+ * The absolute https URL a download redirect points to, if it stays on garmin.com or a
+ * subdomain of it; otherwise null.
+ */
+export function safeGarminRedirect(location, base) {
+  if (!location) return null;
+  let u;
+  try {
+    u = new URL(location, base);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return null;
+  const host = u.hostname.toLowerCase();
+  return host === "garmin.com" || host.endsWith(".garmin.com") ? u.href : null;
 }
 
 function plain(text, status, headers = {}) {

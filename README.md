@@ -59,7 +59,7 @@ npx wrangler secret put OPENCODE_API_KEY
 npx wrangler deploy
 ```
 
-- **Garmin proxy route.** `coach-worker/src/garmin.js` serves `/garmin/*` and is hooked into `src/index.js`. It only exists after you deploy the Worker again. It forwards an allow-list of Garmin Personal API paths to `personal.connectapi.garmin.com`: the token exchange (POST only) and 8 data endpoints (GET only). It rejects encoded or traversal paths, sends only the `Authorization` and `Accept` headers upstream, never follows redirects, never logs or stores the key or token, and answers only origins in `ALLOWED_ORIGINS`. It has no rate limiter of its own.
+- **Garmin proxy route.** `coach-worker/src/garmin.js` serves `/garmin/*` and is hooked into `src/index.js`. It only exists after you deploy the Worker again. It forwards an allow-list of Garmin Personal API paths to `personal.connectapi.garmin.com`: the token exchange (POST only), 8 data endpoints and the activity-file download `/download-service/files/activity/{id}` (GET only). It rejects encoded or traversal paths and sends only the `Authorization` and `Accept` headers upstream. It never passes a redirect to the browser; for activity files only, it follows one redirect itself if it stays on https garmin.com, without the bearer token, never logs or stores the key or token, and answers only origins in `ALLOWED_ORIGINS`. It has no rate limiter of its own.
 - **Allowed origins.** `ALLOWED_ORIGINS` in `wrangler.toml` lists the sites that may call the Worker. It includes the Vite dev origin (`http://localhost:5173` and `http://127.0.0.1:5173`). Add any other origin you serve the site from, then deploy.
 - **Local Worker:** put `OPENCODE_API_KEY=...` in the gitignored `coach-worker/.dev.vars`, run `npx wrangler dev --port 8788 --ip 127.0.0.1`, and set `VITE_COACH_URL=http://127.0.0.1:8788/chat`.
 
@@ -217,7 +217,7 @@ New in the rebuild. The **Training** button at the top right of the map (beside 
 2. Paste the key into the Training card, or into the **Sign in** dialog, which has the same Garmin section. You don't need to be signed in.
 3. The app checks the key with Garmin, then syncs: 2 years of activities on the first sync, then incrementally, plus 90 days of wellness (HRV, resting HR, sleep, Body Battery, stress, VO2 max), HR zones and your birth year. It syncs again when the data is over 15 minutes old, on load and when you come back to the tab. **Sync now** and **Remove key** are in the same section.
 
-The key and the synced data stay in this browser's localStorage (`garmin:*` keys). They are never sent to Firestore or to the coach. The key is exchanged for a short-lived token, and every Garmin call goes through the Worker's `/garmin` proxy, because Garmin doesn't allow browser cross-origin calls. The proxy doesn't store anything.
+The key and the synced data stay in this browser: localStorage (`garmin:*` keys), plus IndexedDB (`cyclical-garmin`) for splits and GPS tracks. They are never sent to Firestore or to the coach. The key is exchanged for a short-lived token, and every Garmin call goes through the Worker's `/garmin` proxy, because Garmin doesn't allow browser cross-origin calls. The proxy doesn't store anything.
 
 ### What the Training card shows
 
@@ -314,5 +314,5 @@ Google sign-in in the emulators opens a test account picker instead of Google.
 - The cycling path network is fragmented (about 434 km in hundreds of separate pieces), so routes use roads to connect it. Expect roughly 10–35% of a ride on official cycling paths.
 - The bicycle parking file holds only 14 sites around Hillview and Bukit Panjang. Island-wide data needs the LTA DataMall `BicycleParkingv2` API and a DataMall account key.
 - Mapbox's cycling profile decides which roads to use. Check any route before riding it.
-- Garmin: activity detail, FIT files (splits, GPS tracks, best pace) and daily stress detail aren't synced, because those endpoints aren't on the proxy's allow-list. Only Garmin's own VO2 max is shown, not an estimate of the app's own. Insights use runs only.
+- Garmin: splits and GPS tracks come from each activity's original FIT file, downloaded for outdoor runs and rides from the last 90 days (up to 20 per sync, 3 at a time) and kept in this browser's IndexedDB. Open one under **Training → Recent activities** to see 1 km splits and draw its track on the map. Garmin hasn't documented whether the download returns a ZIP or a bare FIT, so both are handled; the proxy follows one redirect, only to https on garmin.com. Daily stress detail isn't synced. Only Garmin's own VO2 max is shown, not an estimate of the app's own. Insights use runs only.
 - Live heart rate doesn't work on iPhone or iPad, or in Safari or Firefox (see the table above).

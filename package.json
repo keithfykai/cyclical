@@ -16,6 +16,7 @@
     "test:rules": "firebase emulators:exec --project demo-cyclical --only auth,firestore \"node --test tests-firebase/*.test.js\""
   },
   "dependencies": {
+    "@garmin/fitsdk": "^21.223.0",
     "fflate": "^0.8.3",
     "firebase": "^12.19.0",
     "mapbox-gl": "^3.36.1",
