@@ -10,6 +10,12 @@ ALLOWED_ORIGINS = "https://keithfykai.github.io,https://cyclical-ten.vercel.app,
 # Telegram coach (src/telegram/): the site linked from each message, and the Firebase project.
 APP_URL = "https://keithfykai.github.io/cyclical/app.html"
 FIREBASE_PROJECT_ID = "cyclical-85940"
+# The AI model provider: any OpenAI-compatible Chat Completions API (see src/provider.js).
+# The key is a secret: OPENAI_API_KEY for OpenAI, or LLM_API_KEY for another provider.
+LLM_BASE_URL = "https://api.openai.com/v1"
+LLM_MODEL = "gpt-6-luna"
+# OpenAI only accepts function tools on Chat Completions with reasoning off, so this stays "none".
+LLM_REASONING_EFFORT = "none"
 
 # Per-visitor limit: 20 model calls a minute (one chat turn is usually 2-4 calls).
 [[ratelimits]]
@@ -35,7 +41,7 @@ name = "GARMIN_LIMITER"
 namespace_id = "3001"
 simple = { limit = 150, period = 60 }
 
-# The OPENCODE_API_KEY secret is set with `wrangler secret put OPENCODE_API_KEY` for deploys
+# The OPENAI_API_KEY secret is set with `wrangler secret put OPENAI_API_KEY` for deploys
 # and in the gitignored .dev.vars file for local development. Never put it in this file.
 
 # Morning Telegram message and race list refresh: 21:30 UTC is 05:30 in Singapore the next day.

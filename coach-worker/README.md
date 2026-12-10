@@ -1,6 +1,6 @@
 # AI Coach Worker
 
-A Cloudflare Worker that sits between the Cyclical site and the AI model. It uses the same provider as lunch-uncle: OpenCode Go's OpenAI-compatible endpoint with `deepseek-v4.1-flash`.
+A Cloudflare Worker that sits between the Cyclical site and the AI model. It calls OpenAI's Chat Completions API by default. The provider and model are the `LLM_BASE_URL` and `LLM_MODEL` settings in `wrangler.toml`, and any OpenAI-compatible API works (see `src/provider.js`). The original provider, OpenCode Go with `deepseek-v4.1-flash`, still works: set `LLM_BASE_URL` to `https://opencode.ai/inference/go/openai/v1` and use the `OPENCODE_API_KEY` secret.
 
 ## Request flow
 
@@ -30,7 +30,7 @@ The Worker checks every request so it can't be used as a general relay to the mo
 From this folder, put the key in `.dev.vars`. It's gitignored, and it's already copied from lunch-uncle's `.env`:
 
 ```
-OPENCODE_API_KEY=...
+OPENAI_API_KEY=...
 ```
 
 Then start it on port 8788. Any wrangler 4 works; lunch-uncle's copy is used here:
@@ -44,7 +44,7 @@ The site's `config.js` needs `COACH_URL: "http://127.0.0.1:8788/chat"`.
 ## Deploy
 
 ```bash
-npx wrangler secret put OPENCODE_API_KEY
+npx wrangler secret put OPENAI_API_KEY
 ```
 
 ```bash

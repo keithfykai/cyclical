@@ -9,10 +9,9 @@ import { racesResponse, refreshRaces } from "./races.js";
 import { REFUSAL, cleanMessages, detectInjection, leaksPrompt, userText } from "./guardrails.js";
 import { handleGarmin } from "./garmin.js";
 import { handleGarminKey } from "./garminKeys.js";
+import { providerConfig, buildModelRequest } from "./provider.js";
 
-// Same provider as lunch-uncle: OpenCode Go's OpenAI-compatible endpoint.
-const LLM_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
-const LLM_MODEL = "deepseek-v4.1-flash";
+// The model provider (OpenAI by default) is set in wrangler.toml; see provider.js.
 const LLM_TIMEOUT_MS = 60_000; // a full week plan is a long answer
 const MAX_TOKENS = 4000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +41,8 @@ export default {
     }
     if (pathname !== "/chat" || request.method !== "POST") return new Response("Not found", { status: 404 });
     if (!cors) return json({ error: "This site is not allowed to use the coach." }, 403);
-    if (!env.OPENCODE_API_KEY) return json({ error: "The coach has no model key configured." }, 500, cors);
+    const provider = providerConfig(env);
+    if (!provider.key) return json({ error: "The coach has no model key configured." }, 500, cors);
 
     if (env.COACH_LIMITER) {
       const key = request.headers.get("cf-connecting-ip") || "unknown";
@@ -75,19 +75,13 @@ export default {
     }
 
     try {
-      const res = await fetch(`${LLM_BASE_URL}/chat/completions`, {
+      const req = buildModelRequest(provider, {
+        system: buildSystemPrompt(new Date(), context), messages, tools: TOOLS, maxTokens: MAX_TOKENS, session,
+      });
+      const res = await fetch(req.url, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${env.OPENCODE_API_KEY}`,
-          "x-opencode-session": session,
-        },
-        body: JSON.stringify({
-          model: LLM_MODEL,
-          messages: [{ role: "system", content: buildSystemPrompt(new Date(), context) }, ...messages],
-          tools: TOOLS,
-          max_tokens: MAX_TOKENS,
-        }),
+        headers: req.headers,
+        body: JSON.stringify(req.body),
         signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
       });
       if (!res.ok) {
