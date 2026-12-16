@@ -1,5 +1,6 @@
 // Training analytics over Garmin activities: weekly volume by sport, pace/speed and HR trends,
-// training load (acute:chronic), personal records, VO2 max and Riegel race predictions.
+// training load (acute:chronic), personal records, VO2 max and race predictions (Riegel for runs;
+// triathlons adjusted for open water, race-length bike pacing, climbing, run fatigue and transitions).
 // Ported from run_bro's activityStore computeds (weekly charts, PR detection), garminVo2.ts and
 // models/Activity.ts formatters, generalised from running to ride / run / swim.
 import type { ActivitySummary, DailyWellness, GarminSport } from "../../app/types.ts";
@@ -359,6 +360,10 @@ export interface RaceTarget {
   runKm: number | null;
   legs: { swimKm: number; rideKm: number; runKm: number } | null;
   typeLabel: string;
+  /** The triathlon distance, for a triathlon. */
+  triType?: TriRaceType;
+  /** Total bike climbing on the race course (m) from the profile, or null when not given (flat assumed). */
+  bikeElevationM?: number | null;
 }
 
 const kmText = (km: number) => `${Math.round(km * 10) / 10} km`;
@@ -372,7 +377,14 @@ export function raceTarget(profile: Profile | null | undefined): RaceTarget | nu
   const sport = raceSport(type);
   if (sport === "triathlon") {
     const legs = TRI_LEGS[type as TriRaceType];
-    return { name: name || legs.label, date, sport, km: null, runKm: legs.runKm, legs: { swimKm: legs.swimKm, rideKm: legs.rideKm, runKm: legs.runKm }, typeLabel: legs.label };
+    // race_bike_elevation_m is being added to Profile separately: read it defensively.
+    const elev = (profile as { race_bike_elevation_m?: unknown }).race_bike_elevation_m;
+    const bikeElevationM = typeof elev === "number" && Number.isFinite(elev) && elev >= 0 ? Math.min(5000, elev) : null;
+    return {
+      name: name || legs.label, date, sport, km: null, runKm: legs.runKm,
+      legs: { swimKm: legs.swimKm, rideKm: legs.rideKm, runKm: legs.runKm }, typeLabel: legs.label,
+      triType: type as TriRaceType, bikeElevationM,
+    };
   }
   if (sport) {
     const km = raceDistanceKm(profile);
@@ -397,33 +409,276 @@ export interface RacePrediction {
   run: number | null;
   ride: number | null;
   swim: number | null;
-  /** Sum of the legs when all three are known (triathlons only; transitions not included). */
+  /**
+   * Triathlons: the likely finish time (legs plus transitions) when all three legs are known.
+   * Null otherwise.
+   */
   total: number | null;
+  /** Triathlons only: the full breakdown with best/likely ranges and the cut-off check. */
+  tri?: TriPrediction;
 }
 
 /** Recent (60-day) seconds per km for outdoor rides of 10 km or more and for swims, or null. */
 export function recentRates(acts: TrainingActivity[], now = Date.now()): { ride: number | null; swim: number | null } {
+  const r = recentRideAndSwim(acts, now);
+  return { ride: r.ride, swim: r.swim };
+}
+
+function recentRideAndSwim(acts: TrainingActivity[], now: number): { ride: number | null; swim: number | null; rideHours: number | null } {
   const recent = acts.filter((a) => a.startTime > now - 60 * DAY_MS && a.startTime <= now && a.distance > 0 && a.duration > 0);
+  const secsOf = (xs: TrainingActivity[]) => xs.reduce((s, a) => s + (a.movingTime ?? a.duration), 0);
   const rate = (xs: TrainingActivity[]) => {
     const km = xs.reduce((s, a) => s + a.distance, 0);
-    const secs = xs.reduce((s, a) => s + (a.movingTime ?? a.duration), 0);
-    return km > 0 ? secs / km : null; // s per km
+    return km > 0 ? secsOf(xs) / km : null; // s per km
   };
+  const rides = recent.filter((a) => sportOf(a.type) === "ride" && a.distance >= 10 && !a.isIndoor);
   return {
-    ride: rate(recent.filter((a) => sportOf(a.type) === "ride" && a.distance >= 10 && !a.isIndoor)),
+    ride: rate(rides),
     swim: rate(recent.filter((a) => sportOf(a.type) === "swim")),
+    rideHours: rides.length ? secsOf(rides) / rides.length / 3600 : null,
   };
 }
 
+/** Longest run (km) in the last 90 days, or 0. */
+export function longestRecentRun(acts: TrainingActivity[], now = Date.now()): number {
+  return acts
+    .filter((a) => isRun(a) && a.startTime > now - 90 * DAY_MS && a.startTime <= now)
+    .reduce((m, a) => Math.max(m, a.distance), 0);
+}
+
+// ─── Triathlon predictions ──────────────────────────────────────────────────
+//
+// A triathlon is not three fresh single-sport efforts added up. Each factor below is a simple,
+// documented rule of thumb, applied as a range: "best" (a good day, well paced) and "likely"
+// (a normal day for an age-grouper). They are deliberately on the cautious side: it is better to
+// plan for a slower day than to be surprised by a cut-off.
+
+/** A time (seconds) or a factor as a best-case / likely pair. */
+export interface Range { best: number; likely: number }
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+
 /**
- * Predicted times for a race target. Runs (and a triathlon's run leg) by Riegel from the best base
- * effort; rides and swims (a cycling event, an open-water swim, or a triathlon's legs) at your recent
- * (60-day) average outdoor ride speed and swim pace.
+ * Swim: pool pace to open water. Sighting, no wall push-offs, chop and a mass start make open water
+ * slower than the pool, typically 5–10 %; a wetsuit claws some of that back. Best +3 % (calm water,
+ * wetsuit), likely +8 %.
+ */
+export const SWIM_OPEN_WATER: Range = { best: 0.03, likely: 0.08 };
+
+export function predictSwimLeg(poolSecPerKm: number, km: number): Range {
+  const t = poolSecPerKm * km;
+  return { best: Math.round(t * (1 + SWIM_OPEN_WATER.best)), likely: Math.round(t * (1 + SWIM_OPEN_WATER.likely)) };
+}
+
+/**
+ * Bike duration factor (a speed multiplier, at most 1). Your training average comes from rides of a
+ * certain length; a race ride several times longer has to be ridden at a lower, steady effort to
+ * leave legs for the run, so speed falls as a power law of the length ratio:
+ *   factor = (trainingHours / raceHours)^exponent   (only when the race is longer).
+ * Exponents 0.04 (best) and 0.07 (likely): a 7 h race leg off 2 h training rides comes out about
+ * 5 % and 9 % slower. Short races (sprint, olympic) are ridden harder than training, which roughly
+ * cancels out, so they stay at training speed.
+ */
+export const RIDE_DURATION_EXPONENT: Range = { best: 0.04, likely: 0.07 };
+/** Typical training ride length is clamped to this range (hours) so odd data can't skew it. */
+const TRAINING_RIDE_HOURS = [0.75, 4] as const;
+
+export function rideDurationFactor(raceHours: number, trainingHours: number, exponent: number): number {
+  const train = clamp(trainingHours, ...TRAINING_RIDE_HOURS);
+  if (!(raceHours > train)) return 1;
+  return Math.pow(train / raceHours, exponent);
+}
+
+/**
+ * Bike course climbing. Lifting rider and bike up 100 m at age-group race power costs several
+ * minutes, and descents only win part of it back (braking, corners, already near top speed). Rule of
+ * thumb: 1.5 min (best) to 2.5 min (likely) per 100 m of climbing for a 27 km/h rider, scaled by
+ * 27 / your flat speed (slower riders produce less power, so they lose more time on each climb),
+ * with that scale kept between 0.8 and 1.5.
+ */
+export const CLIMB_SEC_PER_100M: Range = { best: 90, likely: 150 };
+const CLIMB_REF_KMH = 27;
+
+export function climbSeconds(elevationM: number, flatKmh: number, secPer100m: number): number {
+  if (!(elevationM > 0) || !(flatKmh > 0)) return 0;
+  return (elevationM / 100) * secPer100m * clamp(CLIMB_REF_KMH / flatKmh, 0.8, 1.5);
+}
+
+/** Bike leg: training speed, slowed for race length, plus course climbing (none when null: flat). */
+export function predictRideLeg(secPerKm: number, trainingHours: number, km: number, elevationM: number | null): Range {
+  const freshSecs = secPerKm * km;
+  const leg = (k: "best" | "likely") => {
+    const flat = freshSecs / rideDurationFactor(freshSecs / 3600, trainingHours, RIDE_DURATION_EXPONENT[k]);
+    return Math.round(flat + climbSeconds(elevationM ?? 0, km / (flat / 3600), CLIMB_SEC_PER_100M[k]));
+  };
+  return { best: leg("best"), likely: leg("likely") };
+}
+
+/**
+ * Run off the bike: the open-race (Riegel) time slowed by fatigue from the swim and bike. Typical
+ * slowdowns vs a fresh race at the same distance: sprint 3–5 %, olympic 5–8 %, 70.3 10–15 %,
+ * Ironman 15–30 %.
+ */
+export const RUN_FATIGUE: Record<TriRaceType, { lo: number; hi: number }> = {
+  sprint: { lo: 0.03, hi: 0.05 },
+  olympic: { lo: 0.05, hi: 0.08 },
+  "70.3": { lo: 0.10, hi: 0.15 },
+  ironman: { lo: 0.15, hi: 0.30 },
+};
+/** A long run of this fraction of the run leg counts as full long-run preparation. */
+export const LONG_RUN_READY = 0.75;
+
+/**
+ * Fatigue factors for the run leg, scaled within the race type's range by long-run evidence:
+ * readiness = longest recent run / (75 % of the leg), capped at 1. With no long runs the range sits
+ * at the slow end (mid to hi); fully prepared, at the fast end (lo to mid).
+ */
+export function runFatigue(type: TriRaceType, longestRunKm: number, legKm: number): Range {
+  const { lo, hi } = RUN_FATIGUE[type];
+  const mid = (lo + hi) / 2;
+  const ready = legKm > 0 ? clamp(longestRunKm / (legKm * LONG_RUN_READY), 0, 1) : 0;
+  return { best: lerp(mid, lo, ready), likely: lerp(hi, mid, ready) };
+}
+
+export function predictRunLeg(openSeconds: number, fatigue: Range): Range {
+  return { best: Math.round(openSeconds * (1 + fatigue.best)), likely: Math.round(openSeconds * (1 + fatigue.likely)) };
+}
+
+/**
+ * Transitions (minutes), likely case: wetsuit off, helmet on, the run to the mount line, and back
+ * again. Big races have long transition areas, so Ironman is about 12 min in all. Best case is 70 %.
+ */
+export const TRANSITION_MIN: Record<TriRaceType, { t1: number; t2: number }> = {
+  sprint: { t1: 2.5, t2: 1.5 },
+  olympic: { t1: 3, t2: 2 },
+  "70.3": { t1: 5, t2: 3 },
+  ironman: { t1: 7, t2: 5 },
+};
+const TRANSITION_BEST = 0.7;
+
+export function transitions(type: TriRaceType): { t1: Range; t2: Range; total: Range } {
+  const { t1, t2 } = TRANSITION_MIN[type];
+  const r = (min: number): Range => ({ best: Math.round(min * 60 * TRANSITION_BEST), likely: Math.round(min * 60) });
+  return { t1: r(t1), t2: r(t2), total: r(t1 + t2) };
+}
+
+/**
+ * Standard IRONMAN-brand cut-offs, measured from your start (seconds): swim, swim + T1 + bike, and
+ * the finish. Sprint and olympic races set their own (usually generous) cut-offs, so none here.
+ * Check your race's athlete guide: some courses differ.
+ */
+export const CUTOFFS: Partial<Record<TriRaceType, { swim: number; bike: number; finish: number }>> = {
+  ironman: { swim: 2 * 3600 + 20 * 60, bike: 10 * 3600 + 30 * 60, finish: 17 * 3600 },
+  "70.3": { swim: 70 * 60, bike: 5 * 3600 + 30 * 60, finish: 8 * 3600 + 30 * 60 },
+};
+/** Inside 90 % of a cut-off is comfortable; inside the cut-off but past 90 % is close. */
+export const CUTOFF_MARGIN = 0.9;
+
+export type CutoffStatus = "comfortable" | "close" | "at_risk";
+export interface CutoffCheck {
+  status: CutoffStatus;
+  /** Which cut-off decides the status. */
+  point: "swim" | "bike" | "finish";
+  /** That cut-off's time limit (s) and your likely time at it (s). */
+  limit: number;
+  likely: number;
+  label: string;
+}
+
+const CUTOFF_RANK: Record<CutoffStatus, number> = { comfortable: 0, close: 1, at_risk: 2 };
+const POINT_NAME = { swim: "swim", bike: "bike", finish: "finish" } as const;
+
+function cutoffStatus(likely: number, limit: number): CutoffStatus {
+  if (likely <= limit * CUTOFF_MARGIN) return "comfortable";
+  return likely <= limit ? "close" : "at_risk";
+}
+
+/**
+ * Checks the likely (slower) times against the race's cut-offs: at the end of the swim, at the end
+ * of the bike (swim + T1 + bike) and at the finish. The worst status wins; ties go to the earliest
+ * cut-off, since that's the one you'd miss first.
+ */
+export function checkCutoffs(
+  type: TriRaceType,
+  likely: { swim: number | null; t1: number; ride: number | null; total: number | null },
+): CutoffCheck | null {
+  const c = CUTOFFS[type];
+  if (!c) return null;
+  const points: { point: CutoffCheck["point"]; likely: number; limit: number }[] = [];
+  if (likely.swim != null) points.push({ point: "swim", likely: likely.swim, limit: c.swim });
+  if (likely.swim != null && likely.ride != null) points.push({ point: "bike", likely: likely.swim + likely.t1 + likely.ride, limit: c.bike });
+  if (likely.total != null) points.push({ point: "finish", likely: likely.total, limit: c.finish });
+  let worst: (typeof points)[number] & { status: CutoffStatus } | null = null;
+  for (const p of points) {
+    const status = cutoffStatus(p.likely, p.limit);
+    if (!worst || CUTOFF_RANK[status] > CUTOFF_RANK[worst.status]) worst = { ...p, status };
+  }
+  if (!worst) return null;
+  const at = `${POINT_NAME[worst.point]} cut-off (${formatDuration(worst.limit)})`;
+  const label = worst.status === "comfortable"
+    ? "Comfortably inside every cut-off."
+    : worst.status === "close"
+      ? `Close to the ${at}: likely ${formatDuration(worst.likely)}.`
+      : `At risk of missing the ${at}: likely ${formatDuration(worst.likely)}.`;
+  return { status: worst.status, point: worst.point, limit: worst.limit, likely: worst.likely, label };
+}
+
+export interface TriPrediction {
+  type: TriRaceType;
+  swim: Range | null;
+  ride: Range | null;
+  run: Range | null;
+  /** T1 + T2. */
+  transitions: Range;
+  /** Legs plus transitions, when all three legs are known. */
+  total: Range | null;
+  /** Course climbing used for the bike (m), or null: a flat course was assumed. */
+  climbM: number | null;
+  /** Run fatigue factors used (fractions). */
+  runFatigue: Range;
+  longestRunKm: number;
+  cutoff: CutoffCheck | null;
+}
+
+/** Full triathlon prediction from recent training (see the factors above). */
+export function predictTriathlon(
+  type: TriRaceType,
+  acts: TrainingActivity[],
+  opts: { bikeElevationM?: number | null; now?: number } = {},
+): TriPrediction {
+  const now = opts.now ?? Date.now();
+  const legs = TRI_LEGS[type];
+  const climbM = opts.bikeElevationM != null && opts.bikeElevationM > 0 ? opts.bikeElevationM : null;
+  const r = recentRideAndSwim(acts, now);
+  const base = bestBaseEffort(acts, now);
+  const longest = longestRecentRun(acts, now);
+  const fatigue = runFatigue(type, longest, legs.runKm);
+  const swim = r.swim ? predictSwimLeg(r.swim, legs.swimKm) : null;
+  const ride = r.ride ? predictRideLeg(r.ride, r.rideHours ?? 2, legs.rideKm, climbM) : null;
+  const run = base ? predictRunLeg(riegel(base.seconds, base.km, legs.runKm), fatigue) : null;
+  const tr = transitions(type);
+  const total = swim && ride && run
+    ? { best: swim.best + ride.best + run.best + tr.total.best, likely: swim.likely + ride.likely + run.likely + tr.total.likely }
+    : null;
+  const cutoff = checkCutoffs(type, { swim: swim?.likely ?? null, t1: tr.t1.likely, ride: ride?.likely ?? null, total: total?.likely ?? null });
+  return { type, swim, ride, run, transitions: tr.total, total, climbM, runFatigue: fatigue, longestRunKm: longest, cutoff };
+}
+
+/**
+ * Predicted times for a race target. Single-sport runs by Riegel from the best base effort; cycling
+ * events and open-water swims at your recent (60-day) average outdoor ride speed and swim pace.
+ * Triathlons use predictTriathlon (legs adjusted for race conditions, plus transitions); the flat
+ * fields hold its likely times.
  */
 export function predictRace(target: RaceTarget, acts: TrainingActivity[], now = Date.now()): RacePrediction {
-  const runKm = target.legs ? target.legs.runKm : target.sport === "run" ? target.km ?? target.runKm : null;
-  const rideKm = target.legs ? target.legs.rideKm : target.sport === "ride" ? target.km : null;
-  const swimKm = target.legs ? target.legs.swimKm : target.sport === "swim" ? target.km : null;
+  if (target.legs && target.triType) {
+    const tri = predictTriathlon(target.triType, acts, { bikeElevationM: target.bikeElevationM ?? null, now });
+    return { run: tri.run?.likely ?? null, ride: tri.ride?.likely ?? null, swim: tri.swim?.likely ?? null, total: tri.total?.likely ?? null, tri };
+  }
+  const runKm = target.sport === "run" ? target.km ?? target.runKm : null;
+  const rideKm = target.sport === "ride" ? target.km : null;
+  const swimKm = target.sport === "swim" ? target.km : null;
   const base = runKm ? bestBaseEffort(acts, now) : null;
   const run = base && runKm ? Math.round(riegel(base.seconds, base.km, runKm)) : null;
   let ride: number | null = null;
@@ -433,8 +688,7 @@ export function predictRace(target: RaceTarget, acts: TrainingActivity[], now = 
     if (r.ride && rideKm) ride = Math.round(r.ride * rideKm);
     if (r.swim && swimKm) swim = Math.round(r.swim * swimKm);
   }
-  const total = target.legs && run != null && ride != null && swim != null ? run + ride + swim : null;
-  return { run, ride, swim, total };
+  return { run, ride, swim, total: null };
 }
 
 // ─── VO2 max (run_bro garminVo2.ts, plus cycling) ───────────────────────────
