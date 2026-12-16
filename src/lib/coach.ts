@@ -460,7 +460,8 @@ export interface Season {
 const DAY_MS = 86400000;
 /** A YYYY-MM-DD plus n days. */
 export const addDaysIso = (d: string, n: number): string => new Date(Date.parse(d) + n * DAY_MS).toISOString().slice(0, 10);
-const daysBetween = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
+/** Whole days from date a to date b (YYYY-MM-DD). */
+export const daysBetween = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
 const round1 = (n: number): number => Math.round(n * 10) / 10;
 
 /**
@@ -741,7 +742,15 @@ export interface PlanCheckContext {
   previous_recovery?: boolean;
   /** Checking a changed week (update_plan_sessions): missing sessions only warn, so easing a week is fine. */
   partial?: boolean;
+  /** Whole weeks from today to the week's first day (0 = this or next week). */
+  weeks_ahead?: number;
 }
+
+/**
+ * Beyond this many weeks out, the profile's weekly hours describe today's training, not that week's:
+ * without a season target they don't cap the week (the athlete will have built up by then).
+ */
+export const PROFILE_HOURS_HORIZON_WEEKS = 3;
 
 const HARD = new Set(["intervals", "tempo", "race_pace"]);
 /** Long session minimums (min) in build and peak weeks, by race type. */
@@ -793,7 +802,8 @@ export function validatePlan(plan: Pick<WeekPlan, "sessions">, profile: Profile 
 
   // Long sessions and key sessions for the goal sport.
   const scale = phase === "base" || recovery ? 0.6 : 1;
-  const hoursTarget = ctx.target_hours ?? p.weekly_hours;
+  const farOut = ctx.target_hours === undefined && (ctx.weeks_ahead ?? 0) > PROFILE_HOURS_HORIZON_WEEKS;
+  const hoursTarget = ctx.target_hours ?? (farOut ? undefined : p.weekly_hours);
   const capFor = (share: number, floor: number) => (hoursTarget ? Math.max(floor, hoursTarget * 60 * share) : Infinity);
   const rides = sessions.filter((x) => x.sport === "ride");
   const runs = sessions.filter((x) => x.sport === "run");
@@ -817,7 +827,7 @@ export function validatePlan(plan: Pick<WeekPlan, "sessions">, profile: Profile 
     const longRun = runs.find((x) => sessionMinutes(x) === longestRun && longestRun >= needRun);
     if (longRide && longRun && longRide.date === longRun.date) add(sev, "same_day", `The long ride and long run are both on ${longRide.date}; split them over two days, or make it a brick.`);
     if (phase !== "race_week" && phase !== "done") {
-      const need = (p.race_type === "70.3" || p.race_type === "ironman") && (hoursTarget || 0) >= 10 ? 3 : 2;
+      const need = (p.race_type === "70.3" || p.race_type === "ironman") && (hoursTarget ?? p.weekly_hours ?? 0) >= 10 ? 3 : 2;
       if (swims.length < need) add(phase === "taper" ? "warning" : sev, "swims", `${swims.length} swim${swims.length === 1 ? "" : "s"} this week; plan at least ${need}.`);
     }
     if ((phase === "build" || phase === "peak") && !recovery && !bricks.length) add("error", "brick", "Build and peak weeks need a brick (a ride straight into a run).");

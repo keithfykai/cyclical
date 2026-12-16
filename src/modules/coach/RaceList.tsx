@@ -8,7 +8,7 @@ import {
 } from "./races.ts";
 import type { RaceFilter, RaceRegion } from "./races.ts";
 
-const SOURCE_NOTE = "Hand-checked from official race pages; refreshed daily at midnight.";
+const SOURCE_NOTE = "International races are hand-checked against official race pages; Singapore races come from Triathlon Singapore’s calendar. Refreshed daily at midnight.";
 
 export function RaceList({ engine, sport, query, onChoose }: {
   engine: CoachEngine;

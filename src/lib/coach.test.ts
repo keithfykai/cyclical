@@ -199,6 +199,18 @@ describe("validatePlan", () => {
     expect(validatePlan(w, IRON, { previous_hours: 8, previous_recovery: true })).toEqual([]);
     expect(validatePlan(w, IRON, { previous_hours: 10 })).toEqual([]);
   });
+  it("doesn't cap a far-off week by today's weekly hours when there's no season target", () => {
+    // 14 h peak week planned months ahead by an athlete who trains 10 h a week today.
+    const peak = ironWeek("2027-08-02", { 5: [{ sport: "ride", title: "Long ride", duration_min: 420, distance_km: 160, intensity: "long" }] });
+    const now10: Profile = { ...IRON, weekly_hours: 10 };
+    expect(codes(validatePlan(peak, now10))).toContain("hours_high"); // no horizon given: today's hours apply
+    expect(codes(validatePlan(peak, now10, { weeks_ahead: 33 }))).not.toContain("hours_high");
+    expect(codes(validatePlan(peak, now10, { weeks_ahead: 2 }))).toContain("hours_high"); // near term: still checked
+    expect(codes(validatePlan(peak, now10, { weeks_ahead: 33, target_hours: 10 }))).toContain("hours_high"); // a season target still applies
+    // Three swims are still expected for a 10 h IRONMAN athlete, however far out.
+    const twoSwims = ironWeek("2027-08-02", { 4: [{ sport: "rest", title: "Rest" }] });
+    expect(codes(validatePlan(twoSwims, now10, { weeks_ahead: 33 }))).toContain("swims");
+  });
   it("asks for strength in base weeks when there's time", () => {
     expect(codes(validatePlan(ironWeek("2027-01-04"), IRON))).toEqual(["strength"]);
   });

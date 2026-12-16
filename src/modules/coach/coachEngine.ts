@@ -576,6 +576,8 @@ export class CoachEngine {
     const first = L.weekRange(week)[0];
     const ctx: PlanCheckContext = {};
     if (partial) ctx.partial = true;
+    const ahead = Math.floor(L.daysBetween(todaySG(), first) / 7);
+    if (ahead > 0) ctx.weeks_ahead = ahead;
     const sw = L.seasonWeek(season, first);
     if (sw) {
       ctx.phase = sw.phase;
