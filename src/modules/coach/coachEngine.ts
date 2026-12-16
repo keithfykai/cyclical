@@ -509,17 +509,22 @@ export class CoachEngine {
         const next = weeks.slice();
         const changes: PlanChange[] = [];
         const issues: PlanIssue[] = [];
+        // Only errors the change adds block it: errors already in the week (one saved after the
+        // checks gave up, or saved before they existed) mustn't stop an edit such as easing a day.
+        const newErrors: PlanIssue[] = [];
         for (const [i, list] of groups) {
+          const before = next[i] ? new Set(L.validatePlan(next[i], s.profile, this.checkContext(next[i], next, true)).filter((x) => x.level === "error").map((x) => x.code)) : new Set<string>();
           const merged = L.mergePlanSessions(next[i] as Plan, list);
           next[i] = merged.plan;
           changes.push(...merged.changes);
           warnings.push(...merged.warnings);
-          issues.push(...L.validatePlan(merged.plan, s.profile, this.checkContext(merged.plan, next, true)));
+          const after = L.validatePlan(merged.plan, s.profile, this.checkContext(merged.plan, next, true));
+          issues.push(...after);
+          newErrors.push(...after.filter((x) => x.level === "error" && !before.has(x.code)));
         }
-        const errors = issues.filter((x) => x.level === "error");
-        if (errors.length && this.planRejects < MAX_PLAN_REJECTS) {
+        if (newErrors.length && this.planRejects < MAX_PLAN_REJECTS) {
           this.planRejects++;
-          return { ok: false, saved: false, issues, hint: L.PLAN_FIX_HINT };
+          return { ok: false, saved: false, issues: newErrors, hint: L.PLAN_UPDATE_FIX_HINT };
         }
         this.planRejects = 0;
         for (const i of groups.keys()) {

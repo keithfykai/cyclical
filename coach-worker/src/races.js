@@ -269,7 +269,9 @@ export async function refreshRaces(env, now = Date.now(), fetchImpl = fetch) {
 export async function refreshRacesIfStale(env, now = Date.now(), fetchImpl = fetch) {
   if (!env.RACES) return null;
   const old = await env.RACES.get(KV_KEY, "json");
-  if (old && old.today === sgToday(now)) return null;
+  // Rebuild unless today's list is already stored and complete (a midnight run whose Triathlon
+  // Singapore fetch failed left notes: try again).
+  if (old && old.today === sgToday(now) && !(old.notes && old.notes.length)) return null;
   return refreshRaces(env, now, fetchImpl);
 }
 
@@ -282,7 +284,10 @@ export async function racesResponse(env, headers, now = Date.now()) {
   if (!list) list = env.RACES ? await refreshRaces(env, now) : await buildRaceList(now);
   const today = sgToday(now);
   const body = { ...list, today, races: (list.races || []).filter((r) => inWindow(r, today)) };
+  // A list built on an earlier day (the midnight rebuild is late or still running) is cached only
+  // briefly, so the new day's list shows up within a minute rather than an hour.
+  const maxAge = list.today && list.today < today ? 60 : racesMaxAge(now);
   return new Response(JSON.stringify(body), {
-    headers: { "content-type": "application/json", "cache-control": `public, max-age=${racesMaxAge(now)}`, ...headers },
+    headers: { "content-type": "application/json", "cache-control": `public, max-age=${maxAge}`, ...headers },
   });
 }

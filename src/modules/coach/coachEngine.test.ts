@@ -215,6 +215,24 @@ describe("plan history and checks in the engine", () => {
     expect(e.currentPlan?.title).toBe("Now");
   });
 
+  it("update_plan_sessions is only blocked by errors the change adds, not ones already in the week", async () => {
+    const e = engine();
+    const thin = week("2027-08-02", "Peak", true); // brick, long run, rest and swim errors
+    for (let i = 0; i < 3; i++) await e.runTool("save_week_plan", thin); // saved on the third try, issues shown
+    expect(e.weeks).toHaveLength(1);
+    // Easing a day must go through, though the week still has its old errors.
+    const ease = await e.runTool("update_plan_sessions", { reason: "Feeling ill", sessions: [{ date: "2027-08-03", sport: "rest", title: "Rest" }] });
+    expect(ease).toMatchObject({ ok: true, saved: true });
+    // A change that adds a new error (hard days back to back) is sent back, with a hint not to resend the week.
+    const hard = await e.runTool("update_plan_sessions", { reason: "More work", sessions: [
+      { date: "2027-08-05", sport: "run", title: "Intervals", duration_min: 60, intensity: "intervals" },
+      { date: "2027-08-06", sport: "run", title: "Tempo", duration_min: 60, intensity: "tempo" },
+    ] }) as { saved: boolean; issues: { code: string }[]; hint: string };
+    expect(hard.saved).toBe(false);
+    expect(hard.issues.map((x) => x.code)).toEqual(["hard_back_to_back"]);
+    expect(hard.hint).toMatch(/update_plan_sessions again/);
+  });
+
   it("tells the coach about recent weeks: planned vs done", async () => {
     const e = engine();
     const bodies: { context: { recent_weeks?: { week_start: string; done: number }[] } }[] = [];

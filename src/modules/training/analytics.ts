@@ -616,8 +616,11 @@ export function checkCutoffs(
   }
   if (!worst) return null;
   const at = `${POINT_NAME[worst.point]} cut-off (${formatDuration(worst.limit)})`;
+  const checked = points.map((p) => POINT_NAME[p.point]);
   const label = worst.status === "comfortable"
-    ? "Comfortably inside every cut-off."
+    ? points.length === 3
+      ? "Comfortably inside every cut-off."
+      : `Comfortably inside the ${checked.join(" and ")} cut-off${checked.length > 1 ? "s" : ""}. Log rides and runs to check the rest.`
     : worst.status === "close"
       ? `Close to the ${at}: likely ${formatDuration(worst.likely)}.`
       : `At risk of missing the ${at}: likely ${formatDuration(worst.likely)}.`;

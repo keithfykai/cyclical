@@ -23,10 +23,16 @@ export function RaceList({ engine, sport, query, onChoose }: {
 
   useEffect(() => {
     let live = true;
-    const load = () => {
+    let retry = 0;
+    const load = (attempt = 0) => {
       engine.loadRaces()
         .then((list) => { if (live) { setRaces(list); setError(""); } })
-        .catch((err: unknown) => { if (live) setError(err instanceof Error ? err.message : String(err)); });
+        .catch((err: unknown) => {
+          if (!live) return;
+          setError(err instanceof Error ? err.message : String(err));
+          // A failed refresh (say, at midnight while offline) keeps the list already shown; try again soon.
+          if (attempt < 5) retry = window.setTimeout(() => load(attempt + 1), 60_000 * (attempt + 1));
+        });
     };
     load();
     // At Singapore midnight, drop races that have passed and fetch the new day's list.
@@ -35,7 +41,7 @@ export function RaceList({ engine, sport, query, onChoose }: {
       timer = window.setTimeout(() => { setToday(sgDay()); load(); atMidnight(); }, msToSgMidnight() + 2000);
     };
     atMidnight();
-    return () => { live = false; window.clearTimeout(timer); };
+    return () => { live = false; window.clearTimeout(timer); window.clearTimeout(retry); };
   }, [engine]);
 
   const shown = races ? racesForList(races, { region, sport, query, today }) : [];
@@ -43,7 +49,7 @@ export function RaceList({ engine, sport, query, onChoose }: {
   const kind = `${sport === "all" ? "" : `${RACE_FILTER_LABEL[sport].toLowerCase()} `}${region === "intl" ? "international " : region === "sg" ? "Singapore " : ""}`;
 
   let empty = "";
-  if (error) empty = "Couldn’t load the race list right now. Type your race below, or try again later.";
+  if (error && !races) empty = "Couldn’t load the race list right now. Type your race below, or try again later.";
   else if (!races) empty = "Loading races…";
   else if (!races.length) empty = "No upcoming races listed yet. Type your race below.";
   else if (!shown.length) empty = query.trim() ? "No race matches your search." : `No upcoming ${kind}races listed yet.`;

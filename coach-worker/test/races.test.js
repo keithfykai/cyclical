@@ -253,6 +253,12 @@ test("racesResponse trims a stored list to the window and caches until midnight 
   assert.equal(next.today, "2026-12-17");
 });
 
+test("racesResponse caches yesterday's list for a minute only, so the midnight rebuild shows up soon", async () => {
+  const RACES = memKV({ updated: "2026-12-15T16:00:00.000Z", today: "2026-12-16", races: [] });
+  const res = await racesResponse({ RACES }, {}, Date.parse("2026-12-16T16:00:05Z")); // 00:00:05 SGT, cron not done
+  assert.equal(res.headers.get("cache-control"), "public, max-age=60");
+});
+
 test("cronJobs: midnight rebuilds races, the morning cron sends the message", () => {
   assert.deepEqual(cronJobs(MIDNIGHT_CRON), { daily: false, races: "always" });
   assert.deepEqual(cronJobs(MORNING_CRON), { daily: true, races: "if-stale" });
@@ -269,6 +275,10 @@ test("refreshRacesIfStale only rebuilds a list that wasn't built today", async (
   const out = await refreshRacesIfStale({ RACES: stale }, DEC16, fetchFail);
   assert.equal(out.today, "2026-12-16");
   assert.equal(stale.puts, 1);
+  // Built today, but a source failed at midnight: the morning run tries again.
+  const partial = memKV({ today: "2026-12-16", races: [], notes: ["Triathlon Singapore calendar unavailable: HTTP 500"] });
+  assert.ok(await refreshRacesIfStale({ RACES: partial }, DEC16, fetchFail));
+  assert.equal(partial.puts, 1);
 });
 
 /** Run the Worker's scheduled() for a cron; returns the KV and how runDaily fared (it fails without Firestore). */

@@ -211,6 +211,24 @@ describe("validatePlan", () => {
     const twoSwims = ironWeek("2027-08-02", { 4: [{ sport: "rest", title: "Rest" }] });
     expect(codes(validatePlan(twoSwims, now10, { weeks_ahead: 33 }))).toContain("swims");
   });
+  it("doesn't count the race itself in race week: opener the day before, race-day hours", () => {
+    const race = "2027-03-07";
+    const p703: Profile = { race_type: "70.3", race_date: race, weekly_hours: 8 };
+    const d = (i: number) => addDaysIso("2027-03-01", i);
+    const week: WeekPlan = { title: "Race week", week_start: d(0), sessions: [
+      { date: d(0), sport: "rest", title: "Rest" },
+      { date: d(1), sport: "swim", title: "Swim", duration_min: 35, swim_m: 1500, intensity: "easy" },
+      { date: d(2), sport: "run", title: "Run", duration_min: 30, intensity: "easy" },
+      { date: d(3), sport: "ride", title: "Ride", duration_min: 45, intensity: "easy" },
+      { date: d(4), sport: "rest", title: "Rest" },
+      { date: d(5), sport: "run", title: "Opener", duration_min: 20, intensity: "race_pace" },
+      { date: race, sport: "brick", title: "IRONMAN 70.3", ride_km: 90, run_km: 21, intensity: "race_pace" },
+    ] };
+    const issues = validatePlan(week, p703, { phase: "race_week", target_hours: 5, previous_hours: 6 });
+    expect(issues.filter((x) => x.level === "error")).toEqual([]);
+    expect(codes(issues)).not.toContain("hard_back_to_back");
+    expect(codes(validatePlan(week, { ...p703, methodology: "maf" }, { phase: "race_week" }))).not.toContain("too_hard");
+  });
   it("asks for strength in base weeks when there's time", () => {
     expect(codes(validatePlan(ironWeek("2027-01-04"), IRON))).toEqual(["strength"]);
   });

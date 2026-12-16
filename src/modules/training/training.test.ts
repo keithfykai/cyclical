@@ -240,6 +240,8 @@ describe("triathlon predictions", () => {
     expect(checkCutoffs("olympic", { swim: 1800, t1: 180, ride: 4800, total: 9000 })).toBeNull();
     expect(checkCutoffs("ironman", { swim: null, t1: 420, ride: null, total: null })).toBeNull();
     expect(checkCutoffs("ironman", { swim: 1.3 * h, t1: 420, ride: 6 * h, total: 12 * h })).toMatchObject({ status: "comfortable", label: "Comfortably inside every cut-off." });
+    // Only the swim known: don't claim every cut-off.
+    expect(checkCutoffs("ironman", { swim: 1.3 * h, t1: 420, ride: null, total: null })?.label).toBe("Comfortably inside the swim cut-off. Log rides and runs to check the rest.");
     // 16 h finish: past 90 % of 17 h.
     expect(checkCutoffs("ironman", { swim: 1.3 * h, t1: 420, ride: 7 * h, total: 16 * h })).toMatchObject({ status: "close", point: "finish", limit: CUTOFFS.ironman!.finish });
     // Off the bike at 10:42: past the 10:30 bike cut-off, even with a 16:30 finish.

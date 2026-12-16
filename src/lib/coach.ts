@@ -752,6 +752,9 @@ export interface PlanCheckContext {
  */
 export const PROFILE_HOURS_HORIZON_WEEKS = 3;
 
+/** What the coach is told when a change to a saved week is sent back. */
+export const PLAN_UPDATE_FIX_HINT = "Not changed yet. Your change adds the errors listed. Send update_plan_sessions again with just the changed days fixed. Don't resend the whole week with save_week_plan: that would drop the athlete's done ticks.";
+
 const HARD = new Set(["intervals", "tempo", "race_pace"]);
 /** Long session minimums (min) in build and peak weeks, by race type. */
 const TRI_LONG: Record<TriRaceType, { ride: number; run: number }> = {
@@ -786,8 +789,12 @@ export function validatePlan(plan: Pick<WeekPlan, "sessions">, profile: Profile 
   if (dates.length !== 7 || daysBetween(first, dates[dates.length - 1]) !== 6) add("error", "days", `The week covers ${dates.length} day${dates.length === 1 ? "" : "s"}; plan exactly 7 days in a row, one entry per date.`);
   if (!sessions.some((x) => x.sport === "rest" || x.intensity === "recovery")) add("error", "rest", "Add at least one rest or recovery day.");
 
+  // The race itself isn't training load: leave it out of the hard-session and hours checks, so a
+  // race week with an opener the day before (and the race's own hours) isn't rejected.
+  const training = p.race_date ? sessions.filter((x) => x.date !== p.race_date) : sessions;
+
   // Hard sessions: never on consecutive days, and no more than the methodology allows.
-  const hard = sessions.filter((x) => HARD.has(x.intensity || ""));
+  const hard = training.filter((x) => HARD.has(x.intensity || ""));
   const hardDays = [...new Set(hard.map((x) => x.date))].sort();
   for (let i = 1; i < hardDays.length; i++) {
     if (daysBetween(hardDays[i - 1], hardDays[i]) === 1) add("error", "hard_back_to_back", `Hard sessions on ${hardDays[i - 1]} and ${hardDays[i]} are back to back; put an easy day between them.`);
@@ -846,14 +853,14 @@ export function validatePlan(plan: Pick<WeekPlan, "sessions">, profile: Profile 
   }
 
   // Load: hours near the target, and no more than about 10% over last week.
-  const planned = weekHours(plan) * 60;
+  const planned = weekHours({ sessions: training }) * 60;
   if (hoursTarget) {
     const t = hoursTarget * 60;
-    if (planned > t * 1.2) add(ctx.target_hours !== undefined || !lenient ? "error" : "warning", "hours_high", `${fmtH(planned)} planned is well over the ${fmtH(t)} target for this week.`);
+    if (planned > t * 1.2) add(!late && (ctx.target_hours !== undefined || !lenient) ? "error" : "warning", "hours_high", `${fmtH(planned)} planned is well over the ${fmtH(t)} target for this week.`);
     else if (planned < t * 0.8 && (ctx.target_hours !== undefined || !lenient)) add("warning", "hours_low", `${fmtH(planned)} planned is well under the ${fmtH(t)} target for this week.`);
   }
   const prev = ctx.previous_hours;
-  if (prev && prev > 0 && !ctx.previous_recovery && planned > prev * 66 + 30) {
+  if (!late && prev && prev > 0 && !ctx.previous_recovery && planned > prev * 66 + 30) {
     add("error", "ramp", `${fmtH(planned)} is more than 10% over last week's ${fmtH(prev * 60)}; build by about 10% a week.`);
   }
   return issues;
