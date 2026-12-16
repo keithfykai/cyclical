@@ -280,7 +280,7 @@ export class CoachEngine {
     this.bump(); // tell every subscriber (the home page's Today card and calendar), not just the open tab
   }
   /**
-   * Remove the saved week plans (My profile's "Clear plan"); the season plan stays. Plans already
+   * Remove the saved week plans (My profile's "Clear training plan"); the season plan stays. Plans already
    * shown in the chat history stay there as a record; the home page, calendar and coach no longer use them.
    */
   clearPlan(): void {

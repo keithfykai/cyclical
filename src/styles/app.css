@@ -695,4 +695,11 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
   .top-menu .account-btn.signed-in .avatar, .top-menu .account-btn.signed-in img { width: 22px; height: 22px; flex: none; }
 }
 .pf-head span { margin-left: auto; }
-.pf-head .pf-clear { font-size: 12.5px; flex: none; }
+.pf-clear { justify-self: start; }
+.confirm-dialog { width: min(400px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); }
+.confirm-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.confirm-body { padding: 20px; }
+.confirm-body h2 { margin: 0 0 10px; font: 700 18px var(--font-ui); }
+.confirm-body p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.confirm-actions button { align-self: auto; padding: 9px 16px; }

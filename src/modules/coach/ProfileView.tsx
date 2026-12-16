@@ -11,6 +11,7 @@ import { EXPERIENCE_LABEL, METHOD_ABOUT, METHOD_LABEL, PHASE_LABEL, RACE_GROUPS,
 import { RACE_FILTER_LABEL, raceCourseFields, raceFields, raceInFilter } from "./races.ts";
 import type { RaceFilter } from "./races.ts";
 import { PlanCard, WeekList } from "./PlanCard.tsx";
+import { ClearPlan } from "./ClearPlan.tsx";
 import { SeasonCard } from "./SeasonCard.tsx";
 import { RaceList } from "./RaceList.tsx";
 
@@ -57,16 +58,9 @@ export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: b
               <div className="pf-head">
                 <h3>Training plan</h3>
                 <span>{plan.week_start && plan.week_start > todaySG() ? "Starts " + shortDay(plan.week_start) + " · " : ""}{pr.done} of {pr.total} sessions done</span>
-                <button
-                  type="button" className="link-btn pf-clear"
-                  onClick={() => {
-                    if (window.confirm(`Clear "${plan.title || "your training plan"}"${engine.weeks.length > 1 ? ` and ${engine.weeks.length - 1} other stored week${engine.weeks.length > 2 ? "s" : ""}` : ""}? The coach, Today card and calendar will stop using it. You can ask the coach for a new plan any time.`)) engine.clearPlan();
-                  }}
-                >
-                  Clear plan
-                </button>
               </div>
               <div className="pf-bar" role="progressbar" aria-valuemin={0} aria-valuemax={pr.total} aria-valuenow={pr.done} aria-label="Sessions done"><i style={{ width: `${pct}%` }} /></div>
+              <ClearPlan engine={engine} title={plan.title} />
               <PlanCard engine={engine} plan={plan} source="current" />
               <WeekList engine={engine} current={plan} />
             </section>
