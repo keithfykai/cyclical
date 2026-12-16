@@ -93,6 +93,8 @@ export interface RawRoute {
   label?: "Loop" | "Direct" | "Detour" | string;
   climb?: string | null;
   err?: number;
+  /** Lap option for long rides: the loop is ridden this many times (totals already multiplied). */
+  laps?: number;
 }
 
 /** A candidate route after analyse(): samples every 25 m, elevation, network coverage and score. */

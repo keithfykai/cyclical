@@ -16,7 +16,8 @@ import { isPhone } from "../../shared/html.ts";
 import { coordLabel, reverseGeocode } from "../../shared/places.ts";
 import { errorMessage, loadRoads, loadShelter } from "./data.ts";
 import { setLocal } from "./plannerStore.ts";
-import { analyse, directions, makeSeeds, pickTop, pool, preferPaths, preferRoads, preferShelter, runSeed } from "./routing.ts";
+import { analyse, directions, makeSeeds, pickTop, pool, preferPaths, preferRoads, preferShelter, runSeed, seedAttempts } from "./routing.ts";
+import { climbNote, lapCount, lapLabel, repeatLaps } from "./longRide.ts";
 
 // ---------- Status line ----------
 export function status(text: string, error = false): void {
@@ -89,13 +90,17 @@ export function locate(): void {
 // ---------- Minimum distance for point-to-point routes ----------
 // With a finish set, the target can't be shorter than the shortest route between the two.
 let minToken = 0;
+/** The longest target the builder takes, in km (the distance box's max). */
+export const MAX_TARGET_KM = 200;
 
 export function clampDistance(): void {
   const s = getAppState();
   const M = MODES[s.mode];
   if (M.floor === undefined) return; // swim: no distance
   const min = Math.max(M.floor, s.minDistanceKm || 0);
+  const max = Math.max(MAX_TARGET_KM, min);
   if (!(s.target.distanceKm >= min)) updateSlice("target", { distanceKm: min });
+  else if (s.target.distanceKm > max) updateSlice("target", { distanceKm: max });
 }
 
 export async function updateMinDistance(): Promise<void> {
@@ -152,6 +157,8 @@ export function replaceRoute(next: Route): void {
 }
 
 // ---------- Build routes (the form submit) ----------
+const distanceOff = (r: Route, want: Want): number => Math.abs(r.distance - want.distance) / want.distance;
+
 export async function buildRoutes(): Promise<void> {
   if (!getAppState().start) return status("Set a start point first: search for a place or click the map.", true);
   clampDistance();
@@ -188,35 +195,76 @@ export async function buildRoutes(): Promise<void> {
     want.pathWeight = 0.9;
   }
   setAppState({ building: true });
+  setLocal({ resultNote: null });
   try {
     const start = startPlace.p;
     const seeds = makeSeeds(start, s.end ? s.end.p : null, want);
-    let sent = 0;
-    const maxReq = seeds.reduce((a, sd) => a + (sd.direct ? 1 : 3), 0);
+    // Long loop rides also get a lap option: a shorter loop ridden 2 or 3 times fits inside
+    // Singapore far more easily than one big loop.
+    const isLoop = seeds.every((sd) => sd.label === "Loop");
+    const laps = mode === "ride" && isLoop ? lapCount(want.distance) : 0;
+    const lapWant: Want = { ...want, distance: want.distance / Math.max(1, laps), gain: want.gain / Math.max(1, laps) };
+    const lapSeeds = laps ? makeSeeds(start, null, lapWant).filter((_, k) => k === 0 || k === 2 || k === 3) : [];
+    let sent = 0, left = 0;
+    const maxReq = seeds.reduce((a, sd) => a + (sd.direct ? 1 : seedAttempts(want)), 0) + lapSeeds.length * seedAttempts(lapWant);
     const tick = () => status(`Asking Mapbox for ${M.noun} routes… ${++sent} of up to ${maxReq}`);
-    const raw = (await pool(seeds.map((sd) => () => runSeed(sd, start, want, tick)), 3))
-      .filter((r): r is NonNullable<typeof r> => !!r);
-    if (!raw.length) throw new Error(`Mapbox returned no ${M.noun} routes for these points.`);
+    const onLeave = () => { left++; };
+    const results = await pool([
+      ...seeds.map((sd) => () => runSeed(sd, start, want, tick, onLeave)),
+      ...lapSeeds.map((sd) => () => runSeed(sd, start, lapWant, tick, onLeave)),
+    ], 3);
+    const found = <T,>(xs: (T | null)[]) => xs.filter((r): r is T => !!r);
+    const raw = found(results.slice(0, seeds.length));
+    const lapRaw = found(results.slice(seeds.length));
+    if (!raw.length && !lapRaw.length) {
+      throw new Error(left
+        ? `every ${M.noun} route Mapbox found left Singapore or went onto Jurong Island. Try a shorter distance, or ride laps of a shorter loop.`
+        : `Mapbox returned no ${M.noun} routes for these points.`);
+    }
     status("Checking elevation…");
     const analysed = await Promise.all(raw.map((r) => analyse(r)));
     analysed.forEach((r) => (r.score = L.scoreRoute(r, want)));
     analysed.sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
     const picked = pickTop(analysed);
+    let lapRoute: Route | null = null;
+    if (lapRaw.length) {
+      const lapsAnalysed = await Promise.all(lapRaw.map((r) => analyse(r)));
+      lapsAnalysed.forEach((r) => (r.score = L.scoreRoute(r, lapWant)));
+      lapsAnalysed.sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
+      lapRoute = repeatLaps(lapsAnalysed[0], laps);
+      lapRoute.score = L.scoreRoute(lapRoute, want);
+    }
+    // The lap option goes first when it lands clearly nearer the target, otherwise last.
+    const lapFirst = !!lapRoute && (!picked.length || distanceOff(lapRoute, want) < distanceOff(picked[0], want) - 0.05);
+    if (lapRoute) { if (lapFirst) picked.unshift(lapRoute); else picked.push(lapRoute); }
     // New routes should be visible even if the section was collapsed. Expanded before the routes
     // land so the elevation profile is first drawn into a visible canvas (the original expanded
     // the card before selectRoute drew it).
     expandSection("results");
     setAppState({ routes: picked, want, selected: 0 });
     const b = picked[0];
-    const off = Math.abs(b.distance - want.distance) / want.distance;
+    const off = distanceOff(b, want);
+    const singles = picked.length - (lapRoute ? 1 : 0);
     const notes = [off > 0.1
       ? `Closest match is ${(b.distance / 1000).toFixed(1)} km. The roads and paths here made ${(want.distance / 1000).toFixed(0)} km hard to hit exactly.`
-      : `Found ${picked.length} route${picked.length > 1 ? "s" : ""}. Best match first.`];
-    const maxGain = Math.max(...picked.map((r) => r.gain));
-    if (want.gain > 0 && maxGain < want.gain * 0.7) {
-      notes.push(`The most climbing found is ${Math.round(maxGain)} m. Singapore's climbs are short, so try a longer distance or a start nearer the south-west ridge (Kent Ridge, Mount Faber).`);
+      : singles && !lapFirst
+        ? `Found ${singles} route${singles > 1 ? "s" : ""}. Best match first.`
+        : ""];
+    if (lapRoute) {
+      notes.push(!singles
+        ? `No single loop that long stays inside Singapore, so here it is as ${lapLabel(lapRoute)}.`
+        : lapFirst
+          ? `Best match: ${lapLabel(lapRoute)}. One loop that long doesn't fit well inside Singapore.`
+          : `The last option rides ${lapLabel(lapRoute)}, which keeps a long ride inside Singapore.`);
     }
-    status(notes.join(" "));
+    if (left && singles) notes.push("Routes that crossed into Malaysia or onto Jurong Island were left out.");
+    const top = picked.reduce((a, r) => (r.gain > a.gain ? r : a), picked[0]);
+    const climbing = climbNote(want.gain, top.gain, start, top.climb);
+    if (climbing) setLocal({ resultNote: climbing });
+    else if (want.gain > 0 && top.gain < want.gain * 0.7) {
+      notes.push(`The most climbing found is ${Math.round(top.gain)} m. Singapore's climbs are short, so try a longer distance or a start nearer the south-west ridge (Kent Ridge, Mount Faber).`);
+    }
+    status(notes.filter(Boolean).join(" "));
     selectRoute(0, true);
   } catch (err) {
     status(`Could not build a route: ${errorMessage(err)}`, true);

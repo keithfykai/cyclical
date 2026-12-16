@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../../lib/index.ts";
 import type { Route, Want } from "../../app/types.ts";
-import { addClimb, makeSeeds, pickTop, pool } from "./routing.ts";
+import { addClimb, makeSeeds, pickTop, pool, seedAttempts } from "./routing.ts";
 
 const start: LngLat = [103.85, 1.3];
 const want = (o: Partial<Want> = {}): Want => ({ distance: 30000, gain: 0, pathWeight: 0.6, ...o });
@@ -65,5 +65,12 @@ describe("pickTop", () => {
   it("drops near-duplicates and keeps three", () => {
     const out = pickTop([r(30000, 0.5), r(30100, 0.51), r(30100, 0.6), r(31000, 0.5), r(32000, 0.5)]);
     expect(out.map((x) => [x.distance, x.coverage])).toEqual([[30000, 0.5], [30100, 0.6], [31000, 0.5]]);
+  });
+});
+
+describe("seedAttempts", () => {
+  it("gives long rides an extra try", () => {
+    expect(seedAttempts({ distance: 30000 })).toBe(3);
+    expect(seedAttempts({ distance: 100000 })).toBe(4);
   });
 });

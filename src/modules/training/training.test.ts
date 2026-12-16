@@ -216,7 +216,7 @@ describe("readiness suggestion", () => {
   });
   it("falls back to the current target and clamps to the mode's range", () => {
     expect(suggestTarget({ readiness: r("recover"), mode: "run", usualKm: null, currentKm: 1 })?.distanceKm).toBe(1);
-    expect(suggestTarget({ readiness: r("ready"), mode: "ride", usualKm: 140, currentKm: 30 })?.distanceKm).toBe(150);
+    expect(suggestTarget({ readiness: r("ready"), mode: "ride", usualKm: 190, currentKm: 30 })?.distanceKm).toBe(200);
   });
   it("is null for swims and unknown readiness", () => {
     expect(suggestTarget({ readiness: r("ready"), mode: "swim", usualKm: 2, currentKm: 2 })).toBeNull();
