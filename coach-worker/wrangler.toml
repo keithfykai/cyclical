@@ -44,9 +44,12 @@ simple = { limit = 150, period = 60 }
 # The OPENAI_API_KEY secret is set with `wrangler secret put OPENAI_API_KEY` for deploys
 # and in the gitignored .dev.vars file for local development. Never put it in this file.
 
-# Morning Telegram message and race list refresh: 21:30 UTC is 05:30 in Singapore the next day.
+# Crons (see scheduled() in src/index.js):
+#   "0 16 * * *"  16:00 UTC = 00:00 in Singapore: rebuild the race list.
+#   "30 21 * * *" 21:30 UTC = 05:30 in Singapore: the morning Telegram message (and a race list
+#                 rebuild only if the midnight one didn't happen).
 [triggers]
-crons = ["30 21 * * *"]
+crons = ["0 16 * * *", "30 21 * * *"]
 
 # Telegram secrets, set with `wrangler secret put <NAME>` (never in this file):
 #   TELEGRAM_BOT_TOKEN       from @BotFather

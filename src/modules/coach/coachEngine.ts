@@ -14,6 +14,7 @@ import { STORAGE_KEYS, readStorage, writeStorage } from "../../shared/storage.ts
 import { isPhone } from "../../shared/html.ts";
 import { appContext, todaySG } from "./appContext.ts";
 import { buildCoachContext } from "./coachContext.ts";
+import { raceCacheFresh, sgDay } from "./races.ts";
 import { KEEP_MESSAGES, KEEP_VIEW, MAX_FILE_BYTES, MAX_PHOTOS, MAX_ROUNDS, TOOL_LABEL, firstSentences } from "./labels.ts";
 
 // ---------- Types ----------
@@ -47,6 +48,13 @@ export interface Race {
   /** The race distance in km, when the Worker knows it. */
   distance_km?: number | null;
   url?: string;
+  /** ISO 3166-1 alpha-2, e.g. "SG" or "JP" ("" or missing when unknown). */
+  country?: string;
+  /** Short course facts from the official race page (<= 300 chars). */
+  course_notes?: string;
+  /** Bike course elevation gain in metres, when known. */
+  bike_elevation_m?: number | null;
+  source?: string;
 }
 interface ToolCall { id: string; function: { name: string; arguments?: string } }
 
@@ -120,6 +128,9 @@ export class CoachEngine {
   // Race list cache (coach.js loadRaces).
   private races: Race[] | null = null;
   private racesAt = 0;
+  private racesDay = "";
+  /** When the Worker last rebuilt the race list (ISO time), from the last load. */
+  racesUpdated = "";
 
   constructor(url = CFG.COACH_URL) {
     this.url = url || "";
@@ -273,13 +284,16 @@ export class CoachEngine {
     return this.url ? this.url.replace(/\/chat$/, "/races") : "";
   }
   async loadRaces(): Promise<Race[]> {
-    if (this.races && Date.now() - this.racesAt < 60 * 60 * 1000) return this.races;
+    // Cached for an hour, and never across Singapore midnight (the list is rebuilt then).
+    if (this.races && raceCacheFresh(this.racesAt, this.racesDay)) return this.races;
     if (!this.racesUrl) throw new Error("The race list needs the coach service (COACH_URL).");
     const r = await fetch(this.racesUrl);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const j = (await r.json()) as { races?: unknown };
+    const j = (await r.json()) as { races?: unknown; updated?: unknown };
     this.races = Array.isArray(j.races) ? (j.races as Race[]) : [];
+    this.racesUpdated = typeof j.updated === "string" ? j.updated : "";
     this.racesAt = Date.now();
+    this.racesDay = sgDay(this.racesAt);
     return this.races;
   }
 

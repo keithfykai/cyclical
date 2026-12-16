@@ -551,6 +551,40 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .pf-msg { font-size: 13px; color: var(--muted); }
 @media (max-width: 420px) { .pf-form fieldset { grid-template-columns: 1fr; } }
 
+/* Upcoming races (RaceList.tsx): a fixed-height scroll list under the race search. */
+.race-list-wrap { display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
+.race-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.race-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; background: var(--field); }
+.race-seg button { font: 600 12px var(--font-ui); border: 0; border-radius: 999px; padding: 4px 10px; background: transparent; color: var(--muted); cursor: pointer; }
+.race-seg button[aria-pressed="true"] { background: var(--surface); color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.race-list {
+  list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  /* Scroll shadows: shown only where there's more to scroll. */
+  background:
+    linear-gradient(var(--surface) 30%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--surface) 70%) bottom / 100% 24px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, .14), transparent) top / 100% 8px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, .14), transparent) bottom / 100% 8px no-repeat scroll,
+    var(--surface);
+}
+.race-list li + li { border-top: 1px solid var(--line); }
+.race-row {
+  display: grid; grid-template-columns: 7.4em 1fr; gap: 10px; align-items: start; width: 100%; text-align: left;
+  padding: 8px 10px; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer;
+}
+.race-row:hover { background: var(--brand-soft); }
+.race-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.race-date { display: grid; gap: 1px; }
+.race-date b { font: 600 12.5px var(--font-data); white-space: nowrap; }
+.race-main { display: grid; gap: 2px; min-width: 0; }
+.race-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.pf-field .race-row small { font-size: 11.5px; color: var(--muted); }
+.race-row .race-notes { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-style: italic; }
+.race-list-empty { margin: 0; padding: 12px; font-size: 13px; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; }
+.race-list-empty.is-error { color: var(--brand-deep); }
+@media (max-width: 420px) { .race-row { grid-template-columns: 7em 1fr; gap: 8px; padding: 8px; } .race-date b { font-size: 12px; } .race-seg button { padding: 4px 8px; } }
+
 /* ---------- AI Coach: photos and plan updates ---------- */
 /* Square icon button: no text padding (the general .coach-form button rule would push the icon off-centre). */
 .coach-form .coach-attach { align-self: flex-end; flex: none; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; }
