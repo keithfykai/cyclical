@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseRaceDate, formatSport, raceTypeFor, inferRace, refreshRaces, sportForRaceType, cleanKm, parseTsgCalendar, upcomingCurated, buildRaceList, SPORTS } from "../src/races.js";
+import {
+  parseRaceDate, formatSport, raceTypeFor, inferRace, refreshRaces, refreshRacesIfStale, sportForRaceType, cleanKm, parseTsgCalendar,
+  upcomingCurated, buildRaceList, SPORTS, addDays, inWindow, cleanCountry, cleanCourseNotes, cleanElevation, secondsToSgMidnight,
+  racesMaxAge, racesResponse,
+} from "../src/races.js";
+import { cronJobs, MIDNIGHT_CRON, MORNING_CRON } from "../src/crons.js";
+import worker from "../src/index.js";
 import curated from "../src/races-curated.json" with { type: "json" };
 
 const TABLE = `
@@ -137,7 +143,8 @@ test("the curated list is well formed", () => {
     assert.ok(SPORTS.has(r.sport), r.name);
     assert.ok(typeof r.url === "string" && r.url.startsWith("https://"), r.name);
   }
-  assert.equal(upcomingCurated(curated, "2026-12-07").length, curated.length);
+  // Every entry passes the checks on its own race day (the window drops it otherwise).
+  for (const r of curated) assert.equal(upcomingCurated([r], r.date).length, 1, r.name);
 });
 
 test("refreshRaces keeps stored calendar races when the calendar fails", async () => {
@@ -161,4 +168,146 @@ test("refreshRaces keeps stored calendar races when the calendar fails", async (
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+// A couple of international entries for the window and new-field tests (the real list is curated by hand).
+const FIXTURE = [
+  { id: "cur-hokkaido", name: "IRONMAN Japan South Hokkaido", date: "2027-09-12", sport: "triathlon", race_type: "ironman", location: "Hokuto, Hokkaido", country: "jp", url: "https://example.org/hokkaido", course_notes: "  Cool, hilly bike;\n rolling run.  ", bike_elevation_m: 2149.6 },
+  { id: "cur-bintan", name: "IRONMAN 70.3 Bintan", date: "2027-08-15", sport: "triathlon", race_type: "70.3", location: "Bintan", country: "Indonesia", url: "https://example.org/bintan", course_notes: "x".repeat(400), bike_elevation_m: 9000 },
+  { id: "cur-past", name: "Past race", date: "2026-12-01", sport: "run", country: "SG" },
+  { id: "cur-far", name: "Too far ahead", date: "2028-01-01", sport: "run", country: "AU" },
+];
+const DEC16 = Date.parse("2026-12-16T04:00:00Z"); // 12:00 in Singapore
+
+test("the window keeps today up to 365 days ahead", () => {
+  assert.equal(addDays("2026-12-16", 365), "2027-12-16");
+  assert.equal(addDays("2028-02-28", 1), "2028-02-29");
+  assert.ok(inWindow({ date: "2026-12-16" }, "2026-12-16"));
+  assert.ok(inWindow({ date: "2027-12-16" }, "2026-12-16"));
+  assert.ok(!inWindow({ date: "2027-12-17" }, "2026-12-16"));
+  assert.ok(!inWindow({ date: "2026-12-15" }, "2026-12-16"));
+  assert.ok(!inWindow(null, "2026-12-16"));
+});
+
+test("upcomingCurated drops past and far-off races and cleans the new fields", () => {
+  const out = upcomingCurated(FIXTURE, "2026-12-16");
+  assert.deepEqual(out.map((r) => r.id), ["cur-hokkaido", "cur-bintan"]);
+  assert.equal(out[0].country, "JP");
+  assert.equal(out[0].course_notes, "Cool, hilly bike; rolling run.");
+  assert.equal(out[0].bike_elevation_m, 2150);
+  assert.equal(out[1].country, "", "a country name isn't an ISO code");
+  assert.equal(out[1].course_notes.length, 300);
+  assert.equal(out[1].bike_elevation_m, null);
+});
+
+test("field cleaners", () => {
+  assert.equal(cleanCountry(" sg "), "SG");
+  assert.equal(cleanCountry("JPN"), "");
+  assert.equal(cleanCountry(81), "");
+  assert.equal(cleanCourseNotes(null), "");
+  assert.equal(cleanElevation(0), 0);
+  assert.equal(cleanElevation(5000), 5000);
+  assert.equal(cleanElevation(-1), null);
+  assert.equal(cleanElevation("800"), null);
+});
+
+test("buildRaceList keeps calendar races inside the window too", async () => {
+  const far = TABLE.replace("</table>", "<tr><td>05 March 2028</td><td>Far Away Duathlon</td><td>Run &#8211; Bike &#8211; Run</td><td></td><td></td></tr></table>");
+  const list = await buildRaceList(DEC16, async () => ({ ok: true, json: async () => [{ content: { rendered: far } }] }), FIXTURE);
+  assert.equal(list.today, "2026-12-16");
+  assert.ok(!list.races.some((r) => r.name === "Far Away Duathlon"));
+  assert.ok(!list.races.some((r) => r.id === "cur-far" || r.id === "cur-past"));
+  assert.equal(list.races.find((r) => r.id === "cur-hokkaido").country, "JP");
+  assert.equal(typeof list.updated, "string");
+});
+
+test("secondsToSgMidnight and racesMaxAge never outlive Singapore midnight", () => {
+  assert.equal(secondsToSgMidnight(Date.parse("2026-12-16T16:00:00Z")), 86400, "exactly midnight: a full day to the next");
+  assert.equal(secondsToSgMidnight(Date.parse("2026-12-16T15:59:00Z")), 60);
+  assert.equal(secondsToSgMidnight(DEC16), 12 * 3600);
+  assert.equal(racesMaxAge(DEC16), 3600);
+  assert.equal(racesMaxAge(Date.parse("2026-12-16T15:50:00Z")), 600);
+  assert.equal(racesMaxAge(Date.parse("2026-12-16T15:59:59.500Z")), 1);
+});
+
+const memKV = (init = null) => {
+  let v = init;
+  return { puts: 0, async get() { return v; }, async put(_k, s) { this.puts++; v = JSON.parse(s); }, peek: () => v };
+};
+
+test("racesResponse trims a stored list to the window and caches until midnight at most", async () => {
+  const RACES = memKV({ updated: "2026-12-15T16:00:00.000Z", today: "2026-12-16", races: [
+    { id: "a", name: "Yesterday", date: "2026-12-15" }, { id: "b", name: "Late tonight", date: "2026-12-16" },
+    { id: "c", name: "Next year", date: "2027-12-16" }, { id: "d", name: "Too far", date: "2027-12-17" },
+  ] });
+  const late = Date.parse("2026-12-16T15:30:00Z"); // 23:30 in Singapore
+  const res = await racesResponse({ RACES }, { "access-control-allow-origin": "*" }, late);
+  assert.equal(res.headers.get("cache-control"), "public, max-age=1800");
+  assert.equal(res.headers.get("access-control-allow-origin"), "*");
+  const body = await res.json();
+  assert.deepEqual(body.races.map((r) => r.id), ["b", "c"]);
+  assert.equal(body.updated, "2026-12-15T16:00:00.000Z");
+  // After midnight the same stored list loses today's race.
+  const next = await (await racesResponse({ RACES }, {}, Date.parse("2026-12-16T16:05:00Z"))).json();
+  assert.deepEqual(next.races.map((r) => r.id), ["c", "d"], "the window moves on a day too");
+  assert.equal(next.today, "2026-12-17");
+});
+
+test("cronJobs: midnight rebuilds races, the morning cron sends the message", () => {
+  assert.deepEqual(cronJobs(MIDNIGHT_CRON), { daily: false, races: "always" });
+  assert.deepEqual(cronJobs(MORNING_CRON), { daily: true, races: "if-stale" });
+  assert.deepEqual(cronJobs(undefined), { daily: true, races: "always" });
+  assert.equal(MIDNIGHT_CRON, "0 16 * * *");
+});
+
+test("refreshRacesIfStale only rebuilds a list that wasn't built today", async () => {
+  const fetchFail = async () => ({ ok: false, status: 500 });
+  const fresh = memKV({ today: "2026-12-16", races: [] });
+  assert.equal(await refreshRacesIfStale({ RACES: fresh }, DEC16, fetchFail), null);
+  assert.equal(fresh.puts, 0);
+  const stale = memKV({ today: "2026-12-15", races: [] });
+  const out = await refreshRacesIfStale({ RACES: stale }, DEC16, fetchFail);
+  assert.equal(out.today, "2026-12-16");
+  assert.equal(stale.puts, 1);
+});
+
+/** Run the Worker's scheduled() for a cron; returns the KV and how runDaily fared (it fails without Firestore). */
+async function runCron(cron, stored, at = DEC16) {
+  const RACES = memKV(stored);
+  const waits = [];
+  const errors = [];
+  const realFetch = globalThis.fetch, realErr = console.error;
+  globalThis.fetch = async () => ({ ok: false, status: 500 });
+  console.error = (msg) => errors.push(String(msg));
+  try {
+    await worker.scheduled({ cron, scheduledTime: at }, { RACES }, { waitUntil: (p) => waits.push(p) });
+    await Promise.all(waits);
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realErr;
+  }
+  return { RACES, errors, jobs: waits.length };
+}
+
+test("scheduled: the midnight cron rebuilds the race list and sends no message", async () => {
+  const at = Date.parse("2026-12-16T16:00:00Z");
+  const { RACES, errors, jobs } = await runCron(MIDNIGHT_CRON, { today: "2026-12-16", races: [] }, at);
+  assert.equal(jobs, 1);
+  assert.equal(RACES.puts, 1);
+  assert.equal(RACES.peek().today, "2026-12-17");
+  assert.ok(!errors.some((e) => /daily message/.test(e)));
+});
+
+test("scheduled: the morning cron sends the message and skips a fresh race list", async () => {
+  const { RACES, errors, jobs } = await runCron(MORNING_CRON, { today: "2026-12-16", races: [] });
+  assert.equal(jobs, 2);
+  assert.equal(RACES.puts, 0);
+  assert.ok(errors.some((e) => /daily message failed/.test(e)), "runDaily ran (and failed here without Firestore)");
+});
+
+test("scheduled: a failing morning message doesn't stop a backup race rebuild", async () => {
+  const { RACES, errors } = await runCron(MORNING_CRON, { today: "2026-12-15", races: [] });
+  assert.equal(RACES.puts, 1);
+  assert.ok(errors.some((e) => /daily message failed/.test(e)));
+  assert.ok(!errors.some((e) => /race refresh failed/.test(e)));
 });

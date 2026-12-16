@@ -1,8 +1,10 @@
 // Every item: { id, name, date, sport ("triathlon" | "duathlon" | "aquathlon" | "run" | "ride" |
 // "swim" | "other"), race_type (the profile's enum, or null when unclear), distance_km (or null),
-// location, country, url, source }.
+// location, country (ISO 3166-1 alpha-2, e.g. "SG", "JP", or ""), url, source }. Curated items
+// may also carry course_notes (<= 300 chars) and bike_elevation_m (0-5000).
 //
-// Upcoming races for the profile's race picker, rebuilt once a day by the cron and kept in KV.
+// Upcoming races (today in Singapore up to a year ahead) for the profile's race list, rebuilt
+// every day at Singapore midnight by the cron and kept in KV.
 //
 // Sources:
 // - Triathlon Singapore's calendar of events (robots.txt allows it), read through its WordPress
@@ -162,10 +164,40 @@ export function parseTsgCalendar(html, today) {
   return out;
 }
 
-/** Curated entries that are well formed and upcoming. */
+/** How far ahead the race list reaches, in days. */
+export const WINDOW_DAYS = 365;
+
+/** A YYYY-MM-DD date plus n days. */
+export function addDays(date, n) {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+}
+
+/** Whether a race falls between today and WINDOW_DAYS ahead (both inclusive). */
+export function inWindow(r, today) {
+  return !!r && typeof r.date === "string" && r.date >= today && r.date <= addDays(today, WINDOW_DAYS);
+}
+
+/** An ISO 3166-1 alpha-2 country code ("jp" → "JP"), or "". */
+export function cleanCountry(v) {
+  const c = typeof v === "string" ? v.trim().toUpperCase() : "";
+  return /^[A-Z]{2}$/.test(c) ? c : "";
+}
+
+/** Course notes: trimmed, at most 300 characters, or "". */
+export function cleanCourseNotes(v) {
+  return typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, 300).trim() : "";
+}
+
+/** Bike elevation gain in metres (0-5000, rounded), or null. */
+export function cleanElevation(v) {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 5000) return null;
+  return Math.round(v);
+}
+
+/** Curated entries that are well formed and within the window (today to a year ahead). */
 export function upcomingCurated(list, today) {
   return (Array.isArray(list) ? list : [])
-    .filter((r) => r && typeof r.name === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.date || "") && r.date >= today)
+    .filter((r) => r && typeof r.name === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.date || "") && inWindow(r, today))
     .map((r) => {
       const race_type = RACE_TYPES.has(r.race_type) ? r.race_type
         : MULTISPORT.has(r.sport) ? triTypeFor(r.name.toLowerCase()) : raceTypeFor(r.name);
@@ -174,16 +206,30 @@ export function upcomingCurated(list, today) {
         id: String(r.id || `cur-${r.date}-${r.name}`).slice(0, 90),
         name: r.name.slice(0, 120), date: r.date, sport, race_type,
         distance_km: cleanKm(r.distance_km) ?? (RACE_KM[race_type] || null),
-        location: r.location || "", country: r.country || "",
+        location: typeof r.location === "string" ? r.location.slice(0, 120) : "", country: cleanCountry(r.country),
         url: typeof r.url === "string" && r.url.startsWith("https://") ? r.url : null, source: r.source || "Official race page",
+        course_notes: cleanCourseNotes(r.course_notes), bike_elevation_m: cleanElevation(r.bike_elevation_m),
       };
     });
 }
 
-const sgToday = (now = Date.now()) => new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Singapore" });
+export const sgToday = (now = Date.now()) => new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Singapore" });
+
+const SGT_OFFSET_S = 8 * 3600; // Singapore has no daylight saving
+
+/** Seconds from now until the next 00:00 in Singapore (1 to 86400). */
+export function secondsToSgMidnight(now = Date.now()) {
+  const intoDay = Math.floor(now / 1000 + SGT_OFFSET_S) % 86400;
+  return 86400 - intoDay;
+}
+
+/** Cache lifetime for GET /races: an hour at most, and never past Singapore midnight. */
+export function racesMaxAge(now = Date.now()) {
+  return Math.min(3600, secondsToSgMidnight(now));
+}
 
 /** Fetch every source and merge, nearest race first. A failing source is noted, not fatal. */
-export async function buildRaceList(now = Date.now(), fetchImpl = fetch) {
+export async function buildRaceList(now = Date.now(), fetchImpl = fetch, curatedList = curated) {
   const today = sgToday(now);
   const notes = [];
   let tsg = [];
@@ -195,7 +241,7 @@ export async function buildRaceList(now = Date.now(), fetchImpl = fetch) {
   } catch (err) {
     notes.push(`Triathlon Singapore calendar unavailable: ${err.message}`);
   }
-  const races = [...upcomingCurated(curated, today), ...tsg].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  const races = [...upcomingCurated(curatedList, today), ...tsg.filter((r) => inWindow(r, today))].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   return { updated: new Date(now).toISOString(), today, races, notes, sources: ["Triathlon Singapore calendar of events", "Curated official race pages"] };
 }
 
@@ -203,12 +249,12 @@ export async function buildRaceList(now = Date.now(), fetchImpl = fetch) {
  * Cron: rebuild and store. When the Triathlon Singapore calendar fails, its upcoming races from
  * the stored list are kept (the curated list is always available, so it can't stand in for them).
  */
-export async function refreshRaces(env, now = Date.now()) {
+export async function refreshRaces(env, now = Date.now(), fetchImpl = fetch) {
   if (!env.RACES) return null;
-  const list = await buildRaceList(now);
+  const list = await buildRaceList(now, fetchImpl);
   if (list.notes.length) {
     const old = await env.RACES.get(KV_KEY, "json");
-    const keep = ((old && old.races) || []).filter((r) => r.source === "Triathlon Singapore" && r.date >= list.today);
+    const keep = ((old && old.races) || []).filter((r) => r.source === "Triathlon Singapore" && inWindow(r, list.today));
     if (old && !keep.length && !list.races.length) return old;
     list.races = [...list.races, ...keep].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
   }
@@ -216,13 +262,27 @@ export async function refreshRaces(env, now = Date.now()) {
   return list;
 }
 
-/** GET /races: the stored list (built on first use), without races that have passed since. */
-export async function racesResponse(env, headers) {
+/**
+ * Backup run (the morning cron): rebuild only when the stored list wasn't built today in
+ * Singapore, e.g. because the midnight run failed. Returns the new list, or null when skipped.
+ */
+export async function refreshRacesIfStale(env, now = Date.now(), fetchImpl = fetch) {
+  if (!env.RACES) return null;
+  const old = await env.RACES.get(KV_KEY, "json");
+  if (old && old.today === sgToday(now)) return null;
+  return refreshRaces(env, now, fetchImpl);
+}
+
+/**
+ * GET /races: the stored list (built on first use), trimmed to today up to a year ahead (a stored
+ * list ages during the day). Cached for an hour at most, and never past Singapore midnight.
+ */
+export async function racesResponse(env, headers, now = Date.now()) {
   let list = env.RACES ? await env.RACES.get(KV_KEY, "json") : null;
-  if (!list) list = env.RACES ? await refreshRaces(env) : await buildRaceList();
-  const today = sgToday();
-  const body = { ...list, races: (list.races || []).filter((r) => r.date >= today) };
+  if (!list) list = env.RACES ? await refreshRaces(env, now) : await buildRaceList(now);
+  const today = sgToday(now);
+  const body = { ...list, today, races: (list.races || []).filter((r) => inWindow(r, today)) };
   return new Response(JSON.stringify(body), {
-    headers: { "content-type": "application/json", "cache-control": "public, max-age=3600", ...headers },
+    headers: { "content-type": "application/json", "cache-control": `public, max-age=${racesMaxAge(now)}`, ...headers },
   });
 }

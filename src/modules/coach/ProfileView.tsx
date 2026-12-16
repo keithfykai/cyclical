@@ -12,6 +12,7 @@ import { RACE_FILTER_LABEL, raceCourseFields, raceFields, raceInFilter } from ".
 import type { RaceFilter } from "./races.ts";
 import { PlanCard, WeekList } from "./PlanCard.tsx";
 import { SeasonCard } from "./SeasonCard.tsx";
+import { RaceList } from "./RaceList.tsx";
 
 export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: boolean }) {
   const s = engine.s;
@@ -140,8 +141,10 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
       <fieldset>
         <legend>Race</legend>
         <RacePicker engine={engine} formRef={formRef} onPick={setRaceType} />
-        <input type="hidden" name="race_location" defaultValue={p.race_location || ""} />
-        <input type="hidden" name="race_url" defaultValue={p.race_url || ""} />
+        {/* Filled by the race picker. Not type="hidden": React re-applies a hidden input's defaultValue
+            on every render, which wiped a picked race's location and URL when its race type changed. */}
+        <input type="text" hidden readOnly tabIndex={-1} aria-hidden="true" name="race_location" defaultValue={p.race_location || ""} />
+        <input type="text" hidden readOnly tabIndex={-1} aria-hidden="true" name="race_url" defaultValue={p.race_url || ""} />
         <Field id="name" label="Your first name"><input id="pf-name" name="name" defaultValue={p.name ?? ""} maxLength={60} autoComplete="given-name" /></Field>
         <Field id="race_name" label="Race name"><input id="pf-race_name" name="race_name" defaultValue={p.race_name ?? ""} maxLength={80} placeholder="e.g. IRONMAN 70.3 Bintan or Sundown Marathon" /></Field>
         <Field id="race_type" label="Race type">
@@ -260,6 +263,8 @@ function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef:
       const el = form.elements.namedItem(name);
       if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) el.value = value;
     };
+    const nameEl = form.elements.namedItem("race_name");
+    const sameRace = nameEl instanceof HTMLInputElement && nameEl.value.trim().toLowerCase() === r.name.trim().toLowerCase();
     set("race_name", r.name);
     set("race_date", r.date);
     const f = raceFields(r); // unknown distance: let the athlete choose
@@ -268,9 +273,11 @@ function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef:
     onPick(f.race_type);
     set("race_location", r.location || "");
     set("race_url", r.url || "");
+    // Course facts from the list. Facts typed for another race are cleared; re-picking the same
+    // race keeps what the athlete typed when the list has none.
     const c = raceCourseFields(r);
-    set("race_course", c.race_course);
-    set("race_bike_elevation_m", String(c.race_bike_elevation_m));
+    if (c.race_course || !sameRace) set("race_course", c.race_course);
+    if (c.race_bike_elevation_m !== "" || !sameRace) set("race_bike_elevation_m", String(c.race_bike_elevation_m));
     seq.current++;
     setQuery("");
     setMatches([]);
@@ -316,6 +323,7 @@ function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef:
         ))}
       </ul>
       <small id="pf-race-note">{note}</small>
+      <RaceList engine={engine} sport={filter} query={query.trim()} onChoose={choose} />
     </div>
   );
 }

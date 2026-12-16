@@ -5,7 +5,8 @@ import { TOOLS, TOOL_NAMES } from "./tools.js";
 import { LIMITS, corsHeaders, sanitizeMessages, pickReply, contextJson } from "./guard.js";
 import { incidentsBody, CACHE_SECONDS } from "./incidents.js";
 import { telegramWebhook, telegramSetup, runDaily } from "./telegram/bot.js";
-import { racesResponse, refreshRaces } from "./races.js";
+import { racesResponse, refreshRaces, refreshRacesIfStale } from "./races.js";
+import { cronJobs } from "./crons.js";
 import { REFUSAL, cleanMessages, detectInjection, leaksPrompt, userText } from "./guardrails.js";
 import { handleGarmin } from "./garmin.js";
 import { handleGarminKey } from "./garminKeys.js";
@@ -105,13 +106,18 @@ export default {
     }
   },
 
-  // The morning Telegram message (cron in wrangler.toml, 21:30 UTC = 05:30 in Singapore).
+  // Two crons (wrangler.toml): Singapore midnight rebuilds the race list; 05:30 Singapore sends
+  // the morning Telegram message and rebuilds the race list only if the midnight run didn't.
   async scheduled(event, env, ctx) {
+    const now = event.scheduledTime || Date.now();
+    const jobs = cronJobs(event.cron);
     // Each job is isolated: one that throws (even synchronously, e.g. a missing secret) must not
     // stop the other.
-    ctx.waitUntil(Promise.resolve().then(() => runDaily(env, event.scheduledTime || Date.now())).catch((err) => console.error("daily message failed:", err)));
-    // Rebuild the upcoming race list once a day.
-    ctx.waitUntil(refreshRaces(env, event.scheduledTime || Date.now()).catch((err) => console.error("race refresh failed:", err)));
+    if (jobs.daily) ctx.waitUntil(Promise.resolve().then(() => runDaily(env, now)).catch((err) => console.error("daily message failed:", err)));
+    if (jobs.races) {
+      const refresh = jobs.races === "always" ? refreshRaces : refreshRacesIfStale;
+      ctx.waitUntil(Promise.resolve().then(() => refresh(env, now)).catch((err) => console.error("race refresh failed:", err)));
+    }
   },
 };
 
