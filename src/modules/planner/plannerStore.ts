@@ -13,6 +13,8 @@ export interface PlannerLocal {
   facilityError: Record<FacilityKind, string | null>;
   /** app.js state.gymShowAll. */
   gymShowAll: boolean;
+  /** A note shown under the route list, such as hill repeats for a climbing target. */
+  resultNote: string | null;
   /** loadData() has settled (success or failure): the optional layers may load now (app.js boot). */
   dataSettled: boolean;
 }
@@ -22,6 +24,7 @@ let local: PlannerLocal = {
   parkingCount: null,
   facilityError: { pool: null, gym: null },
   gymShowAll: false,
+  resultNote: null,
   dataSettled: false,
 };
 const listeners = new Set<() => void>();

@@ -6,6 +6,7 @@ import type { DirectionsProfile, RawRoute, Route, RouteMode, Want } from "../../
 import { CFG } from "../../config.ts";
 import { CLIMBS, MODES } from "../../app/constants.ts";
 import { appRefs, getAppState } from "../../app/store.ts";
+import { pullInside, routeOffLimits } from "../../lib/border.ts";
 
 // ---------- Elevation from Mapbox terrain tiles ----------
 interface TerrainTile { size: number; data: Uint8ClampedArray }
@@ -139,16 +140,18 @@ export function addClimb(wps: LngLat[], want: Want): { wps: LngLat[]; climb: str
 
 const asLngLat = (q: { readonly 0: number; readonly 1: number } | null | undefined): LngLat | null => (q ? [q[0], q[1]] : null);
 
-export async function runSeed(seed: Seed, start: LngLat, want: Want, onRequest: () => void): Promise<RawRoute | null> {
+/** onLeave is called for each Mapbox route thrown away for leaving Singapore (or entering Jurong Island). */
+export async function runSeed(seed: Seed, start: LngLat, want: Want, onRequest: () => void, onLeave: () => void = () => {}): Promise<RawRoute | null> {
   if (seed.direct) {
     onRequest();
     const r = await directions([start, seed.end]);
+    if (routeOffLimits(r.coords)) { onLeave(); return null; }
     return { ...r, label: "Direct", climb: null };
   }
   const lengthAt = (s: number) => L.polyLength(start, seed.shape(s), seed.end);
   let scale = L.solveScale(lengthAt, want.distance, 1.3);
   let best: RawRoute | null = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < seedAttempts(want); attempt++) {
     const reach = Math.max(300, scale * 0.15);
     // Rides: snap each shaping point to the nearest preferred network (cycling paths, main roads, or both).
     const rideSnap = (p: LngLat): LngLat | null => {
@@ -160,13 +163,19 @@ export async function runSeed(seed: Seed, start: LngLat, want: Want, onRequest: 
     };
     const shelterSnap = (p: LngLat): LngLat | null =>
       want.shelter && appRefs.shelter ? asLngLat(L.nearestPoint(appRefs.shelter.vertexGrid, p, Math.max(400, scale * 0.25))) : null;
-    let wps = seed.shape(scale).map((p) => shelterSnap(p) || rideSnap(p) || snap(p, reach));
+    // Shaping points over the Johor Strait (or on Jurong Island) are pulled back towards the start.
+    let wps = seed.shape(scale).map((p) => pullInside(p, start)).map((p) => shelterSnap(p) || rideSnap(p) || snap(p, reach));
     let climb: string | null = null;
     if (seed.hill) ({ wps, climb } = addClimb(wps, want));
     onRequest();
     let r: RawRoute;
     try { r = await directions([start, ...wps, seed.end]); } catch {
       scale *= 0.75; // usually a waypoint Mapbox cannot reach: try a tighter shape
+      continue;
+    }
+    if (routeOffLimits(r.coords)) {
+      onLeave();
+      scale *= 0.8; // crossed into Malaysia or Jurong Island: never offer it, try a tighter shape
       continue;
     }
     const err = Math.abs(r.distance - want.distance) / want.distance;
@@ -176,6 +185,9 @@ export async function runSeed(seed: Seed, start: LngLat, want: Want, onRequest: 
   }
   return best;
 }
+
+/** Routing attempts per seed: long rides get one more, as they rarely land on target first time. */
+export const seedAttempts = (want: Pick<Want, "distance">): number => (want.distance > 60000 ? 4 : 3);
 
 /** Run async tasks with at most `size` in flight; failures become null. */
 export async function pool<T>(tasks: (() => Promise<T>)[], size: number): Promise<(T | null)[]> {

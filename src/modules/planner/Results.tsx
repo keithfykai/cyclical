@@ -8,6 +8,8 @@ import { selectedRoute, useAppState } from "../../app/store.ts";
 import { InSlot } from "../../app/slots.tsx";
 import { selectRoute } from "./actions.ts";
 import { css } from "./mapView.ts";
+import { lapLabel } from "./longRide.ts";
+import { useLocal } from "./plannerStore.ts";
 
 function RouteItem({ r, i, selected, speed, pace }: { r: Route; i: number; selected: boolean; speed: number; pace: number }) {
   const km = r.distance / 1000;
@@ -15,13 +17,14 @@ function RouteItem({ r, i, selected, speed, pace }: { r: Route; i: number; selec
   const pct = Math.round(r.coverage * 100);
   const time = isRun ? L.formatDuration((km * pace) / 60) : L.formatDuration(km / speed);
   const showBar = !isRun || r.sheltered;
+  const laps = lapLabel(r);
   return (
     <li>
       <button type="button" className="route" aria-pressed={selected ? "true" : "false"} onClick={() => selectRoute(i)}>
         <span className="rank">{String.fromCharCode(65 + i)}</span>
-        <span className="main">{`${km.toFixed(1)} km · ↑${Math.round(r.gain)} m`}</span>
+        <span className="main">{laps ? `${laps} · ${km.toFixed(1)} km · ↑${Math.round(r.gain)} m` : `${km.toFixed(1)} km · ↑${Math.round(r.gain)} m`}</span>
         <span className="sub stats">
-          <span>{time}</span>
+          <span>{laps ? `${time} in total` : time}</span>
           {isRun ? (
             <>
               <span>{`at ${L.formatPace(pace)} /km`}</span>
@@ -51,10 +54,14 @@ export function RouteList() {
   const paceText = useAppState((s) => s.prefs.paceText);
   const speed = Math.max(5, speedKmh || 22);
   const pace = L.parsePace(paceText) || 6;
+  const note = useLocal((s) => s.resultNote);
   return (
-    <ol className="routes" id="routeList">
-      {routes.map((r, i) => <RouteItem key={i} r={r} i={i} selected={i === selected} speed={speed} pace={pace} />)}
-    </ol>
+    <>
+      <ol className="routes" id="routeList">
+        {routes.map((r, i) => <RouteItem key={i} r={r} i={i} selected={i === selected} speed={speed} pace={pace} />)}
+      </ol>
+      {note && <p className="hint" id="resultNote">{note}</p>}
+    </>
   );
 }
 
@@ -100,8 +107,11 @@ function profileMeta(r: Route): string {
   return `↑${Math.round(r.gain)} m ↓${Math.round(r.loss)} m · ${Math.round(lo)}–${Math.round(hi)} m`;
 }
 
+// A lap option's GPX repeats the loop once per lap (repeatLaps), so a bike computer follows the
+// whole ride and shows the full distance; the track name says how many laps it holds.
 function downloadGpx(r: Route): void {
-  const name = `Cyclical ${(r.distance / 1000).toFixed(1)} km ${MODES[r.mode].verb}`;
+  const laps = lapLabel(r);
+  const name = `Cyclical ${(r.distance / 1000).toFixed(1)} km ${MODES[r.mode].verb}${laps ? ` (${laps})` : ""}`;
   const blob = new Blob([L.toGPX(name, r.samples, r.elev)], { type: "application/gpx+xml" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);

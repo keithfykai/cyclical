@@ -17,7 +17,7 @@ export const CLIMBS: readonly { name: string; p: LngLat }[] = [
 
 /** Activity settings. Runs use Mapbox's walking profile and ignore the cycling-path preference. */
 export const MODES: Readonly<Record<Mode, ModeSettings>> = {
-  ride: { profile: "cycling", noun: "cycling", verb: "ride", floor: 3, rangeMin: 5, rangeMax: 150, def: 30, pathWeight: 0.6 },
+  ride: { profile: "cycling", noun: "cycling", verb: "ride", floor: 3, rangeMin: 5, rangeMax: 200, def: 30, pathWeight: 0.6 },
   run: { profile: "walking", noun: "running", verb: "run", floor: 1, rangeMin: 1, rangeMax: 50, def: 10, pathWeight: 0 },
   // Swim mode is a pool finder: no route building.
   swim: { profile: null, noun: "swimming", verb: "swim" },
