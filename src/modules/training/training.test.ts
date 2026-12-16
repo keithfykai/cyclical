@@ -4,6 +4,8 @@ import type { TrainingActivity } from "../../services/garmin/types.ts";
 import {
   DAY_MS, activityLoads, activityRollup, bestBaseEffort, formatDuration, formatPace, garminVo2, loadRatio, loadStatus,
   personalRecords, predictRace, predictRuns, raceTarget, riegel, startOfWeek, usualDistance, weeklyBySport, weeklyTrend,
+  CUTOFFS, checkCutoffs, climbSeconds, longestRecentRun, predictRideLeg, predictRunLeg, predictSwimLeg, predictTriathlon,
+  rideDurationFactor, runFatigue, transitions,
 } from "./analytics.ts";
 import { buildCoachSummary } from "./coachSummary.ts";
 import { readinessFromWellness } from "./readiness.ts";
@@ -132,7 +134,14 @@ describe("Riegel predictions", () => {
       act({ daysAgo: 6, type: "swimming", distance: 1, duration: 1200 }), // 2:00/100m → 1.5 km in 30 min
     ];
     const pr = predictRace(oly!, acts, NOW);
-    expect(pr).toEqual({ run: 2502, ride: 4800, swim: 1800, total: 2502 + 4800 + 1800 });
+    // Legs adjusted for race conditions (see "triathlon predictions"); flat fields are the likely times.
+    // Swim +8 % open water; bike 80 min off 1 h rides: (1/1.333)^0.07 slower; run 10 km +7 % (5 km longest run
+    // is 2/3 of the 7.5 km 'ready' mark, so between 8 % and 6.5 %); transitions 5 min.
+    expect(pr.swim).toBe(1944);
+    expect(pr.ride).toBe(Math.round(4800 / Math.pow(1 / (4800 / 3600), 0.07)));
+    expect(pr.run).toBe(Math.round(riegel(1200, 5, 10) * 1.07));
+    expect(pr.total).toBe(pr.swim! + pr.ride! + pr.run! + 300);
+    expect(pr.tri?.cutoff).toBeNull(); // olympic: no standard cut-off
   });
   it("reads running, cycling and swim races from the race type", () => {
     expect(raceTarget({ race_type: "marathon", race_name: "Sundown Marathon" })).toMatchObject({ name: "Sundown Marathon", sport: "run", km: 42.195, runKm: 42.195, legs: null, typeLabel: "Marathon" });
@@ -165,10 +174,126 @@ describe("Riegel predictions", () => {
     expect(predictRace(raceTarget({ race_type: "ride", race_distance_km: 120 })!, acts, NOW)).toEqual({ run: null, ride: 14400, swim: null, total: null });
     expect(predictRace(raceTarget({ race_type: "swim", race_distance_km: 3 })!, acts, NOW)).toEqual({ run: null, ride: null, swim: 3600, total: null });
     expect(predictRace(raceTarget({ race_type: "ride" })!, acts, NOW)).toEqual({ run: null, ride: null, swim: null, total: null });
-    // Triathlon unchanged: legs and a total.
-    expect(predictRace(raceTarget({ race_type: "sprint" })!, acts, NOW)).toEqual({ run: 1200, ride: 2400, swim: 900, total: 1200 + 2400 + 900 });
+    // Triathlon: likely legs plus transitions. 5 km longest run = the whole sprint leg, so +4 % (mid).
+    const sprint = predictRace(raceTarget({ race_type: "sprint" })!, acts, NOW);
+    expect(sprint).toMatchObject({ run: 1248, ride: 2400, swim: 972, total: 1248 + 2400 + 972 + 240 });
     // No training: nothing to predict.
     expect(predictRace(raceTarget({ race_type: "10k" })!, [], NOW)).toEqual({ run: null, ride: null, swim: null, total: null });
+  });
+});
+
+describe("triathlon predictions", () => {
+  it("adds open-water time to pool pace", () => {
+    // 2:00/100 m = 1200 s/km; 3.8 km = 4560 s; +3 % / +8 %.
+    expect(predictSwimLeg(1200, 3.8)).toEqual({ best: 4697, likely: 4925 });
+  });
+  it("slows the bike for race length, not for shorter races", () => {
+    expect(rideDurationFactor(1, 2, 0.07)).toBe(1);
+    expect(rideDurationFactor(7.2, 2, 0.07)).toBeCloseTo(Math.pow(2 / 7.2, 0.07), 10);
+    expect(rideDurationFactor(7.2, 2, 0.07)).toBeCloseTo(0.914, 3);
+    // Training length is clamped (0.75–4 h): a 10-minute ride doesn't make everything look long.
+    expect(rideDurationFactor(2, 0.1, 0.07)).toBeCloseTo(Math.pow(0.75 / 2, 0.07), 10);
+    expect(rideDurationFactor(3, 6, 0.07)).toBe(1);
+  });
+  it("adds time for bike climbing, more for slower riders", () => {
+    expect(climbSeconds(0, 25, 150)).toBe(0);
+    expect(climbSeconds(1000, 27, 150)).toBe(1500); // 10 × 150 s at the reference speed
+    expect(climbSeconds(1000, 20, 150)).toBeCloseTo(1500 * 27 / 20, 6);
+    expect(climbSeconds(1000, 50, 150)).toBe(1200); // scale floored at 0.8
+    expect(climbSeconds(1000, 10, 150)).toBe(2250); // capped at 1.5
+  });
+  it("builds the bike leg: flat, then with climbing", () => {
+    // 25 km/h (144 s/km), 2 h training rides, 180 km.
+    const flat = predictRideLeg(144, 2, 180, null);
+    expect(flat.best).toBe(Math.round(25920 / Math.pow(2 / 7.2, 0.04)));
+    expect(flat.likely).toBe(Math.round(25920 / Math.pow(2 / 7.2, 0.07)));
+    const hilly = predictRideLeg(144, 2, 180, 1400);
+    expect(Math.abs(hilly.likely - flat.likely - climbSeconds(1400, 180 / (flat.likely / 3600), 150))).toBeLessThanOrEqual(1);
+    expect(hilly.best).toBeLessThan(hilly.likely);
+  });
+  it("slows the run off the bike by race type and long-run evidence", () => {
+    // No long runs: slow end of the range.
+    const none = runFatigue("ironman", 0, 42.195);
+    expect(none.best).toBeCloseTo(0.225, 10);
+    expect(none.likely).toBeCloseTo(0.30, 10);
+    // Long run of 75 % of the leg or more: fast end.
+    const ready = runFatigue("ironman", 32, 42.195);
+    expect(ready.best).toBeCloseTo(0.15, 10);
+    expect(ready.likely).toBeCloseTo(0.225, 10);
+    const half = runFatigue("ironman", 0.75 * 42.195 / 2, 42.195);
+    expect(half.best).toBeCloseTo(0.1875, 10);
+    expect(half.likely).toBeCloseTo(0.2625, 10);
+    expect(runFatigue("sprint", 10, 5).best).toBeCloseTo(0.03, 10);
+    expect(runFatigue("sprint", 10, 5).likely).toBeCloseTo(0.04, 10);
+    expect(runFatigue("olympic", 0, 10).likely).toBeCloseTo(0.08, 10);
+    expect(runFatigue("70.3", 0, 21.0975).likely).toBeCloseTo(0.15, 10);
+    expect(predictRunLeg(10000, { best: 0.1, likely: 0.2 })).toEqual({ best: 11000, likely: 12000 });
+  });
+  it("adds transitions by race type", () => {
+    expect(transitions("sprint").total.likely).toBe(240);
+    expect(transitions("olympic").total.likely).toBe(300);
+    expect(transitions("70.3").total.likely).toBe(480);
+    expect(transitions("ironman")).toEqual({ t1: { best: 294, likely: 420 }, t2: { best: 210, likely: 300 }, total: { best: 504, likely: 720 } });
+  });
+  it("checks the cut-offs", () => {
+    const h = 3600;
+    expect(checkCutoffs("olympic", { swim: 1800, t1: 180, ride: 4800, total: 9000 })).toBeNull();
+    expect(checkCutoffs("ironman", { swim: null, t1: 420, ride: null, total: null })).toBeNull();
+    expect(checkCutoffs("ironman", { swim: 1.3 * h, t1: 420, ride: 6 * h, total: 12 * h })).toMatchObject({ status: "comfortable", label: "Comfortably inside every cut-off." });
+    // 16 h finish: past 90 % of 17 h.
+    expect(checkCutoffs("ironman", { swim: 1.3 * h, t1: 420, ride: 7 * h, total: 16 * h })).toMatchObject({ status: "close", point: "finish", limit: CUTOFFS.ironman!.finish });
+    // Off the bike at 10:42: past the 10:30 bike cut-off, even with a 16:30 finish.
+    const risk = checkCutoffs("ironman", { swim: 1.5 * h, t1: 720, ride: 9 * h, total: 16.5 * h });
+    expect(risk).toMatchObject({ status: "at_risk", point: "bike", likely: 1.5 * h + 720 + 9 * h });
+    expect(risk?.label).toBe("At risk of missing the bike cut-off (10:30:00): likely 10:42:00.");
+    // 70.3 swim at 1:12 misses 1:10.
+    expect(checkCutoffs("70.3", { swim: 72 * 60, t1: 300, ride: 3 * h, total: 6 * h })).toMatchObject({ status: "at_risk", point: "swim" });
+    expect(checkCutoffs("70.3", { swim: 40 * 60, t1: 300, ride: 3 * h, total: 8 * h })).toMatchObject({ status: "close", point: "finish" });
+  });
+  it("predicts an Ironman: 50:00 10 km, 25 km/h rides, 2:00/100 m, 1400 m of climbing", () => {
+    const acts = [
+      act({ daysAgo: 4, distance: 10, avgPace: 300, duration: 3000 }), // 50:00 10 km
+      act({ daysAgo: 9, distance: 16, avgPace: 360, duration: 5760 }), // longest run 16 km
+      act({ daysAgo: 5, type: "cycling", distance: 50, duration: 7200 }), // 25 km/h, 2 h
+      act({ daysAgo: 12, type: "cycling", distance: 50, duration: 7200 }),
+      act({ daysAgo: 6, type: "swimming", distance: 2, duration: 2400 }), // 2:00/100 m
+    ];
+    expect(longestRecentRun(acts, NOW)).toBe(16);
+    const tri = predictTriathlon("ironman", acts, { bikeElevationM: 1400, now: NOW });
+    expect(tri.climbM).toBe(1400);
+    expect(tri.swim).toEqual(predictSwimLeg(1200, 3.8));
+    expect(tri.ride).toEqual(predictRideLeg(144, 2, 180, 1400));
+    const fatigue = runFatigue("ironman", 16, 42.195);
+    expect(tri.runFatigue).toEqual(fatigue);
+    const open = riegel(3000, 10, 42.195); // ≈ 3:49:50 fresh
+    expect(tri.run).toEqual(predictRunLeg(open, fatigue));
+    expect(tri.transitions).toEqual({ best: 504, likely: 720 });
+    expect(tri.total).toEqual({
+      best: tri.swim!.best + tri.ride!.best + tri.run!.best + 504,
+      likely: tri.swim!.likely + tri.ride!.likely + tri.run!.likely + 720,
+    });
+    // Sanity: a realistic age-group Ironman, well slower than the fresh legs added up (~13 h 18 m).
+    expect(tri.total!.likely).toBeGreaterThan(14.5 * 3600);
+    expect(tri.total!.likely).toBeLessThan(15.5 * 3600);
+    expect(tri.total!.best).toBeLessThan(tri.total!.likely);
+    // Off the bike around 10 h: inside the 10:30 cut-off but close to it.
+    expect(tri.cutoff).toMatchObject({ status: "close", point: "bike" });
+    // No climbing given: a flat course is assumed and the bike is quicker.
+    const flat = predictTriathlon("ironman", acts, { now: NOW });
+    expect(flat.climbM).toBeNull();
+    expect(flat.ride!.likely).toBeLessThan(tri.ride!.likely);
+  });
+  it("reads the course climbing from the profile and passes it through predictRace", () => {
+    const t = raceTarget({ race_type: "ironman", race_bike_elevation_m: 1400 } as Parameters<typeof raceTarget>[0]);
+    expect(t).toMatchObject({ triType: "ironman", bikeElevationM: 1400 });
+    expect(raceTarget({ race_type: "ironman" })?.bikeElevationM).toBeNull();
+    expect(raceTarget({ race_type: "70.3", race_bike_elevation_m: "lots" } as unknown as Parameters<typeof raceTarget>[0])?.bikeElevationM).toBeNull();
+    const acts = [act({ daysAgo: 5, type: "cycling", distance: 50, duration: 7200 })];
+    const pr = predictRace(t!, acts, NOW);
+    expect(pr.ride).toBe(predictRideLeg(144, 2, 180, 1400).likely);
+    expect(pr.tri?.climbM).toBe(1400);
+    expect(pr.run).toBeNull();
+    expect(pr.total).toBeNull();
   });
 });
 

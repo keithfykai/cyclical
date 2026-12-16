@@ -17,6 +17,7 @@ import {
   bestBaseEffort, formatDuration, sportOf, formatMinutes, formatPace, garminVo2, loadRatio, personalRecords, predictRace,
   predictRuns, raceTarget, weeklyBySport, weeklyLoad, weeklyTrend,
 } from "./analytics.ts";
+import type { CutoffStatus, Range, TriPrediction } from "./analytics.ts";
 import { TrendLine, StackedBars } from "./Charts.tsx";
 import { buildCoachSummary } from "./coachSummary.ts";
 import { coachProfileAndPlan, todaySg } from "./coachData.ts";
@@ -288,12 +289,12 @@ function Predictions({ activities, now }: { activities: TrainingActivity[]; now:
           <b>{race.name}{race.date ? ` · ${race.date}` : ""}</b>
           {race.name !== race.typeLabel && race.typeLabel !== "Race" && <span className="hint">{race.typeLabel}</span>}
           {phase && <span className="hint">{phase.phase === "done" ? "Race day has passed." : phase.days === 0 ? "Race day is today." : `${phase.weeks} week${phase.weeks === 1 ? "" : "s"} (${phase.days} days) to race day · ${phase.phase.replace("_", " ")} phase`}</span>}
-          {racePred && (
+          {racePred?.tri && <TriBreakdown tri={racePred.tri} />}
+          {racePred && !racePred.tri && (
             <span className="tr-row">
               {racePred.swim != null && <span>🏊 {formatDuration(racePred.swim)}{race.legs ? "" : forKm}</span>}
               {racePred.ride != null && <span>🚴 {formatDuration(racePred.ride)}{race.legs ? "" : forKm}</span>}
               {racePred.run != null && <span>🏃 {formatDuration(racePred.run)}{race.legs ? "" : forKm}</span>}
-              {racePred.total != null && <span><b>≈ {formatDuration(racePred.total)}</b> + transitions</span>}
               {racePred.run == null && racePred.ride == null && racePred.swim == null && (
                 <span className="hint">{missing}</span>
               )}
@@ -315,11 +316,50 @@ function Predictions({ activities, now }: { activities: TrainingActivity[]; now:
               ))}
             </tbody>
           </table>
-          <p className="hint">Riegel's formula from your best recent run: {base.km.toFixed(1)} km in {formatDuration(base.seconds)} on {dateLabel(base.date)}.{race?.legs ? " Triathlon ride and swim legs use your 60-day average speed and pace." : ""}</p>
+          <p className="hint">Riegel's formula from your best recent run: {base.km.toFixed(1)} km in {formatDuration(base.seconds)} on {dateLabel(base.date)}.</p>
         </>
       ) : <p className="hint">Run 3 km or more to get running race-time predictions.</p>}
       {!race && <p className="hint">Pick a race in the coach's profile to see a prediction and the weeks to race day.</p>}
     </div>
+  );
+}
+
+const CUTOFF_CLASS: Record<CutoffStatus, string> = { comfortable: "tr-load-optimal", close: "tr-load-high", at_risk: "tr-load-spike" };
+
+/** A best–likely time range, or one time when they round to the same minute. */
+function rangeText(r: Range): string {
+  const a = formatDuration(r.best);
+  const b = formatDuration(r.likely);
+  return Math.round(r.best / 60) === Math.round(r.likely / 60) ? b : `${a}–${b}`;
+}
+
+/** Triathlon legs (best–likely), transitions, total, assumptions and the cut-off status. */
+function TriBreakdown({ tri }: { tri: TriPrediction }) {
+  const rows: { key: string; label: string; r: Range | null; missing: string }[] = [
+    { key: "swim", label: "🏊 Swim (open water)", r: tri.swim, missing: "Log a swim in the last 60 days" },
+    { key: "ride", label: "🚴 Bike", r: tri.ride, missing: "Ride outdoors (10 km or more) in the last 60 days" },
+    { key: "run", label: "🏃 Run (off the bike)", r: tri.run, missing: "Run 3 km or more" },
+    { key: "tr", label: "T1 + T2", r: tri.transitions, missing: "" },
+  ];
+  const fat = (x: number) => Math.round(x * 100);
+  return (
+    <>
+      <table className="tr-table">
+        <tbody>
+          {rows.map((x) => (
+            <tr key={x.key}>
+              <th scope="row">{x.label}</th>
+              <td className="num">{x.r ? rangeText(x.r) : <span className="hint">{x.missing}</span>}</td>
+            </tr>
+          ))}
+          <tr><th scope="row"><strong>Total</strong></th><td className="num"><strong>{tri.total ? rangeText(tri.total) : "--"}</strong></td></tr>
+        </tbody>
+      </table>
+      {tri.cutoff && <div className={CUTOFF_CLASS[tri.cutoff.status]}>{tri.cutoff.label}</div>}
+      <p className="hint">
+        Best to likely. Open water +3–8 %, a steadier bike for the distance, {tri.climbM != null ? `${Math.round(tri.climbM)} m of bike climbing` : "a flat bike course (add the climbing in the coach's profile)"}, run +{fat(tri.runFatigue.best)}–{fat(tri.runFatigue.likely)} % for tired legs{tri.longestRunKm > 0 ? ` (longest recent run ${tri.longestRunKm.toFixed(1)} km)` : ""}.
+      </p>
+    </>
   );
 }
 
