@@ -5,7 +5,7 @@
 // the grid. The coach's plan is read only. Date and matching logic is in calendar.ts.
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useAppState } from "../../app/store.ts";
-import type { Plan, PlanSession } from "../../lib/coach.ts";
+import { allPlanSessions, type Plan, type PlanSession } from "../../lib/coach.ts";
 import type { TrainingActivity } from "../../services/garmin/types.ts";
 import { Card } from "../../shared/Card.tsx";
 import { getCoachEngine } from "../coach/coachEngine.ts";
@@ -100,7 +100,7 @@ export function CalendarView({ activities, plan, connected, today, onOpenActivit
   const [selected, setSelected] = useState<string | null>(null);
 
   const byDate = useMemo(() => activitiesByDate(activities ?? []), [activities]);
-  const planByDate = useMemo(() => sessionsByDate(plan?.sessions), [plan]);
+  const planByDate = useMemo(() => sessionsByDate(allPlanSessions(plan)), [plan]); // every stored week, so upcoming weeks show too
   // Totals are for the shown month; in week view, the month holding most of the week (its Thursday).
   const totalsDay = mode === "month" ? anchor : addDays(weekDays(anchor)[0], 3);
   const totals = useMemo(() => monthTotals(activities ?? [], totalsDay), [activities, totalsDay]);

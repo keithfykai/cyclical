@@ -125,6 +125,14 @@ function duration(min) {
  * { kind: "stale" } when the plan has ended before `date`, or { kind: "none" } with no plan.
  */
 export function dayPlan(plan, date) {
+  // A plan with stored weeks (the app's plan history): use the week holding `date`, if any.
+  if (plan && Array.isArray(plan.weeks)) {
+    const week = plan.weeks.find((w) => {
+      const dates = (w && Array.isArray(w.sessions) ? w.sessions : []).map((s) => s && s.date).filter(Boolean).sort();
+      return dates.length && dates[0] <= date && date <= dates[dates.length - 1];
+    });
+    if (week) return dayPlan({ ...week, weeks: undefined }, date);
+  }
   const all = (plan && Array.isArray(plan.sessions) ? plan.sessions : []).filter((s) => s && s.date && s.sport);
   if (!all.length) return { kind: "none" };
   const today = all.filter((s) => s.date === date);

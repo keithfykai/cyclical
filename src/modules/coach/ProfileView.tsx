@@ -7,10 +7,11 @@ import * as L from "../../lib/index.ts";
 import type { Methodology, RaceType } from "../../lib/index.ts";
 import type { CoachEngine, Race } from "./coachEngine.ts";
 import { todaySG } from "./appContext.ts";
-import { EXPERIENCE_LABEL, METHOD_ABOUT, METHOD_LABEL, PHASE_LABEL, RACE_GROUPS, RACE_LABEL, SWIM_LABEL, raceDay, sgDate } from "./labels.ts";
-import { RACE_FILTER_LABEL, raceFields, raceInFilter } from "./races.ts";
+import { EXPERIENCE_LABEL, METHOD_ABOUT, METHOD_LABEL, PHASE_LABEL, RACE_GROUPS, RACE_LABEL, SWIM_LABEL, raceDay, sgDate, shortDay } from "./labels.ts";
+import { RACE_FILTER_LABEL, raceCourseFields, raceFields, raceInFilter } from "./races.ts";
 import type { RaceFilter } from "./races.ts";
-import { PlanCard } from "./PlanCard.tsx";
+import { PlanCard, WeekList } from "./PlanCard.tsx";
+import { SeasonCard } from "./SeasonCard.tsx";
 
 export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: boolean }) {
   const s = engine.s;
@@ -21,7 +22,8 @@ export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: b
   const raceType = p.race_type
     ? `${RACE_LABEL[p.race_type]}${raceKm != null && (p.race_type === "ultra" || p.race_type === "ride" || p.race_type === "swim" || p.race_distance_km != null) ? ` (${raceKm} km)` : ""}`
     : "";
-  const pr = s.plan && s.plan.sessions.length ? L.planProgress(s.plan) : null;
+  const plan = engine.currentPlan;
+  const pr = plan && plan.sessions.length ? L.planProgress(plan) : null;
   const pct = pr && pr.total ? Math.round((pr.done / pr.total) * 100) : 0;
 
   return (
@@ -47,22 +49,25 @@ export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: b
             {p.methodology ? <p className="pf-goal">📈 {METHOD_LABEL[p.methodology]}</p> : null}
           </section>
 
-          {s.plan && pr ? (
+          <SeasonCard engine={engine} />
+
+          {plan && pr ? (
             <section className="pf-section">
               <div className="pf-head">
                 <h3>Training plan</h3>
-                <span>{pr.done} of {pr.total} sessions done</span>
+                <span>{plan.week_start && plan.week_start > todaySG() ? "Starts " + shortDay(plan.week_start) + " · " : ""}{pr.done} of {pr.total} sessions done</span>
                 <button
                   type="button" className="link-btn pf-clear"
                   onClick={() => {
-                    if (window.confirm(`Clear "${s.plan?.title || "your training plan"}"? The coach, Today card and calendar will stop using it. You can ask the coach for a new plan any time.`)) engine.clearPlan();
+                    if (window.confirm(`Clear "${plan.title || "your training plan"}"${engine.weeks.length > 1 ? ` and ${engine.weeks.length - 1} other stored week${engine.weeks.length > 2 ? "s" : ""}` : ""}? The coach, Today card and calendar will stop using it. You can ask the coach for a new plan any time.`)) engine.clearPlan();
                   }}
                 >
                   Clear plan
                 </button>
               </div>
               <div className="pf-bar" role="progressbar" aria-valuemin={0} aria-valuemax={pr.total} aria-valuenow={pr.done} aria-label="Sessions done"><i style={{ width: `${pct}%` }} /></div>
-              <PlanCard engine={engine} plan={s.plan} source="current" />
+              <PlanCard engine={engine} plan={plan} source="current" />
+              <WeekList engine={engine} current={plan} />
             </section>
           ) : (
             <section className="pf-section">
@@ -121,6 +126,7 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
     engine.saveProfile({
       name: val("name"), race_name: val("race_name"), race_type: val("race_type"), race_distance_km: numOrClear("race_distance_km"), race_date: val("race_date"), goal: val("goal"),
       race_location: val("race_location"), race_url: val("race_url"),
+      race_course: val("race_course"), race_bike_elevation_m: numOrClear("race_bike_elevation_m"),
       methodology: val("methodology"), age: numOrClear("age"),
       experience: val("experience"), weekly_hours: numOrClear("weekly_hours"), long_ride_km: numOrClear("long_ride_km"),
       long_run_km: numOrClear("long_run_km"), swim_level: val("swim_level"), rest_day: val("rest_day"), long_days: f.getAll("long_days"),
@@ -157,6 +163,12 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
             : raceType && raceType !== "none" ? "Optional: only if it isn’t the standard distance" : ""}</small>
         </div>
         <Field id="race_date" label="Race date"><input id="pf-race_date" name="race_date" type="date" defaultValue={p.race_date || ""} /></Field>
+        <div className="pf-field pf-wide">
+          <label htmlFor="pf-race_course">Course notes</label>
+          <textarea id="pf-race_course" name="race_course" rows={2} maxLength={400} defaultValue={p.race_course || ""} placeholder="e.g. Hilly bike, sea swim around 20°C" />
+          <small>The coach uses these facts and never invents course details</small>
+        </div>
+        <Field id="race_bike_elevation_m" label="Bike climbing (m)" hint="Total on the race course">{num("race_bike_elevation_m", 0, 5000, 10)}</Field>
         <Field id="goal" label="Goal"><input id="pf-goal" name="goal" defaultValue={p.goal ?? ""} maxLength={120} placeholder="e.g. Finish strong, or sub 6 hours" /></Field>
       </fieldset>
       <fieldset>
@@ -246,7 +258,7 @@ function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef:
     if (!form || !r) return;
     const set = (name: string, value: string) => {
       const el = form.elements.namedItem(name);
-      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) el.value = value;
+      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) el.value = value;
     };
     set("race_name", r.name);
     set("race_date", r.date);
@@ -256,6 +268,9 @@ function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef:
     onPick(f.race_type);
     set("race_location", r.location || "");
     set("race_url", r.url || "");
+    const c = raceCourseFields(r);
+    set("race_course", c.race_course);
+    set("race_bike_elevation_m", String(c.race_bike_elevation_m));
     seq.current++;
     setQuery("");
     setMatches([]);

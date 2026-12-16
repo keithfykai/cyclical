@@ -49,6 +49,8 @@ export const TOOLS = [
           indoor_trainer: { type: "boolean", description: "Has an indoor bike trainer" },
           injuries: { type: "string", description: "Current or recurring injuries, briefly" },
           race_date: { type: "string", description: "YYYY-MM-DD, or empty if no race is booked" },
+          race_course: { type: "string", maxLength: 400, description: "Course facts the athlete or race organiser gave (climbing, swim water and temperature, conditions). Never invent these" },
+          race_bike_elevation_m: { type: "number", minimum: 0, maximum: 5000, description: "Total climbing on the race's bike course in metres, if known" },
           weekly_hours: { type: "number", description: "Hours per week available for training" },
           long_ride_km: { type: "number", description: "Longest recent ride in km (for cycling and triathlon goals)" },
           long_run_km: { type: "number", description: "Longest recent run in km" },
@@ -89,7 +91,7 @@ export const TOOLS = [
     type: "function",
     function: {
       name: "save_week_plan",
-      description: "Show a training plan to the athlete as cards with Build buttons, and save it. Always deliver a plan with this tool, never only as text.",
+      description: "Show a 7-day training plan to the athlete as cards with Build buttons, and save it as the week it covers. A future week is stored alongside the current one and doesn't replace it. The app checks the week (rest day, long sessions, swims, bricks, hard days, hours against the season target and last week); if it returns saved:false, fix the issues and send the whole week again. Always deliver a plan with this tool, never only as text.",
       parameters: {
         type: "object",
         properties: {
@@ -108,9 +110,9 @@ export const TOOLS = [
                 time_of_day: { type: "string", enum: TIME_OF_DAY },
                 duration_min: { type: "number" },
                 intensity: { type: "string", enum: INTENSITY },
-                distance_km: { type: "number", description: "Ride or run distance" },
+                distance_km: { type: "number", description: "Ride (3-200 km) or run (1-50 km) distance" },
                 elevation_m: { type: "number", description: "Climbing target for rides, 0 for flat" },
-                ride_km: { type: "number", description: "Brick: ride leg" },
+                ride_km: { type: "number", description: "Brick: ride leg (up to 200 km)" },
                 run_km: { type: "number", description: "Brick: run leg off the bike" },
                 swim_m: { type: "number", description: "Swim distance in metres" },
                 details: { type: "string", description: "The session: structure, effort, fuelling or swim set, in 1-3 sentences" },
@@ -190,5 +192,70 @@ TOOLS.push(
     },
   },
 );
+
+// The season plan: phases, weekly hour targets and milestones from today to race day.
+TOOLS.push({
+  type: "function",
+  function: {
+    name: "save_season_plan",
+    description: "Save the athlete's season plan (macrocycle) from today to race day and show it on their profile: phases with date ranges, weekly hour targets (per phase, and per week for recovery weeks and anything that differs), and key milestones. It replaces any saved season plan and doesn't change the weekly plans. Use it whenever the athlete asks about the whole season; never put a season into a week plan.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "e.g. \"Road to IRONMAN Hokkaido\"" },
+        race_date: { type: "string", description: "YYYY-MM-DD" },
+        phases: {
+          type: "array", minItems: 1, maxItems: 12,
+          description: "In date order, covering today to race day without overlaps",
+          items: {
+            type: "object",
+            properties: {
+              phase: { type: "string", enum: ["base", "build", "peak", "taper", "race_week"] },
+              start: { type: "string", description: "YYYY-MM-DD" },
+              end: { type: "string", description: "YYYY-MM-DD (inclusive)" },
+              weekly_hours: { type: "number", minimum: 1, maximum: 40, description: "Typical weekly hours in this phase" },
+              focus: { type: "string", description: "One short sentence: what this phase builds" },
+            },
+            required: ["phase", "start", "end"],
+            additionalProperties: false,
+          },
+        },
+        weeks: {
+          type: "array", maxItems: 80,
+          description: "Week targets: mark every 3rd or 4th week as a recovery week about 20-30% lighter, and any week whose hours differ from its phase",
+          items: {
+            type: "object",
+            properties: {
+              week_start: { type: "string", description: "YYYY-MM-DD" },
+              hours: { type: "number", minimum: 0, maximum: 40 },
+              recovery: { type: "boolean" },
+              note: { type: "string", description: "e.g. \"Recovery week\" or \"FTP and CSS tests\"" },
+            },
+            required: ["week_start"],
+            additionalProperties: false,
+          },
+        },
+        milestones: {
+          type: "array", maxItems: 40,
+          description: "Key sessions with dates: the biggest long ride, run and swim targets, race-rehearsal days, fitness tests (every 6-8 weeks), open-water practice, tune-up races",
+          items: {
+            type: "object",
+            properties: {
+              date: { type: "string", description: "YYYY-MM-DD" },
+              kind: { type: "string", enum: ["long_ride", "long_run", "long_swim", "brick", "rehearsal", "test", "open_water", "race", "other"] },
+              title: { type: "string", description: "e.g. \"Longest ride: 180 km\"" },
+              target: { type: "string", description: "e.g. \"6 h, race nutrition\"" },
+            },
+            required: ["date", "kind", "title"],
+            additionalProperties: false,
+          },
+        },
+        notes: { type: "string", description: "Anything else about the season, in one or two sentences" },
+      },
+      required: ["title", "phases"],
+      additionalProperties: false,
+    },
+  },
+});
 
 export const TOOL_NAMES = new Set(TOOLS.map((t) => t.function.name));

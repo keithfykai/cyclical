@@ -301,14 +301,14 @@ test("normalizePlan sorts, drops bad sessions and clamps to the route builder", 
   const { plan, warnings } = normalizePlan({
     title: "Base week", week_start: "2026-12-04",
     sessions: [
-      { date: "2026-12-06", sport: "ride", title: "Long ride", distance_km: 180, elevation_m: 300 },
+      { date: "2026-12-06", sport: "ride", title: "Long ride", distance_km: 250, elevation_m: 300 },
       { date: "2026-12-04", sport: "swim", title: "Technique", swim_m: 2000 },
       { date: "2026-12-05", sport: "yoga", title: "Stretch" },
       { date: "2026-12-07", sport: "brick", title: "Brick", ride_km: 40, run_km: 5 },
     ],
   });
   assert.deepEqual(plan.sessions.map((s) => s.date), ["2026-12-04", "2026-12-06", "2026-12-07"]);
-  assert.equal(plan.sessions[1].distance_km, 150);
+  assert.equal(plan.sessions[1].distance_km, 200);
   assert.equal(plan.sessions[2].ride_km, 40);
   assert.equal(warnings.length, 2);
   assert.equal(normalizePlan(null).plan.sessions.length, 0);

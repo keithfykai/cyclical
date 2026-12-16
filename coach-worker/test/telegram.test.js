@@ -152,3 +152,13 @@ test("signJwt makes an RS256 token Google can verify", async () => {
   const escaped = pem.replace(/\n/g, "\\n");
   assert.ok((await signJwt({ client_email: "x", private_key: escaped })).split(".").length === 3);
 });
+
+test("dayPlan looks into the app's stored weeks for the date", () => {
+  const now = { title: "Now", week_start: "2026-12-14", sessions: [{ date: "2026-12-14", sport: "run", title: "Easy run" }, { date: "2026-12-20", sport: "rest", title: "Rest" }] };
+  const later = { title: "Peak", week_start: "2027-08-02", sessions: [{ date: "2027-08-02", sport: "ride", title: "Long ride" }, { date: "2027-08-08", sport: "run", title: "Long run" }] };
+  const plan = { ...now, weeks: [now, later] };
+  assert.equal(dayPlan(plan, "2026-12-14").sessions[0].title, "Easy run");
+  assert.equal(dayPlan(plan, "2027-08-08").sessions[0].title, "Long run");
+  assert.equal(dayPlan(plan, "2027-08-05").kind, "rest");
+  assert.equal(dayPlan(plan, "2027-01-10").kind, "stale");
+});

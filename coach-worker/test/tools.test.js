@@ -22,5 +22,24 @@ test("experience keeps first_triathlon, meaning first race of this kind", () => 
 });
 
 test("tool names are unchanged", () => {
-  assert.deepEqual([...TOOL_NAMES].sort(), ["find_facilities", "get_app_context", "get_athlete_profile", "get_live_route_status", "get_weather_outlook", "propose_reroute", "save_athlete_profile", "save_week_plan", "set_session_done", "update_plan_sessions"]);
+  assert.deepEqual([...TOOL_NAMES].sort(), ["find_facilities", "get_app_context", "get_athlete_profile", "get_live_route_status", "get_weather_outlook", "propose_reroute", "save_athlete_profile", "save_season_plan", "save_week_plan", "set_session_done", "update_plan_sessions"]);
+});
+
+test("save_season_plan takes phases, week targets and milestones", () => {
+  const t = TOOLS.find((x) => x.function.name === "save_season_plan").function.parameters;
+  assert.deepEqual(t.required, ["title", "phases"]);
+  assert.deepEqual(t.properties.phases.items.properties.phase.enum, ["base", "build", "peak", "taper", "race_week"]);
+  assert.ok(t.properties.weeks.items.properties.recovery);
+  assert.ok(t.properties.milestones.items.properties.kind.enum.includes("test"));
+  assert.ok(TOOL_NAMES.has("save_season_plan"));
+});
+
+test("the profile tool takes course facts and bike climbing", () => {
+  assert.equal(profile.race_course.type, "string");
+  assert.equal(profile.race_bike_elevation_m.maximum, 5000);
+});
+
+test("rides go up to 200 km", () => {
+  const s = TOOLS.find((x) => x.function.name === "save_week_plan").function.parameters.properties.sessions.items.properties;
+  assert.match(s.distance_km.description, /200 km/);
 });

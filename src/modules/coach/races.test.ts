@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { raceFields, raceInFilter } from "./races.ts";
+import { raceCourseFields, raceFields, raceInFilter } from "./races.ts";
 
 const race = (r: Partial<Parameters<typeof raceFields>[0]>) => ({ name: "R", date: "2027-01-10", ...r });
 
@@ -32,5 +32,13 @@ describe("race picker", () => {
     expect(raceFields(race({ sport: "swim" }))).toEqual({ race_type: "swim", race_distance_km: "" });
     expect(raceFields(race({ sport: "duathlon" }))).toEqual({ race_type: "", race_distance_km: "" });
     expect(raceFields(race({ sport: "run", race_type: "trail", distance_km: 9999 }))).toEqual({ race_type: "", race_distance_km: "" });
+  });
+});
+
+describe("raceCourseFields", () => {
+  it("fills course notes and bike climbing from the race list", () => {
+    expect(raceCourseFields({ name: "IRONMAN Japan", date: "2027-09-12", country: "JP", course_notes: " Hilly bike ", bike_elevation_m: 2100.4 })).toEqual({ race_course: "Hilly bike", race_bike_elevation_m: 2100 });
+    expect(raceCourseFields({ name: "X", date: "2027-01-01" })).toEqual({ race_course: "", race_bike_elevation_m: "" });
+    expect(raceCourseFields({ name: "X", date: "2027-01-01", bike_elevation_m: 9000 })).toEqual({ race_course: "", race_bike_elevation_m: "" });
   });
 });

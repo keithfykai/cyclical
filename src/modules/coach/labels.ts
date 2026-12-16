@@ -13,6 +13,7 @@ export const TOOL_LABEL: Record<string, string> = {
   get_weather_outlook: "Checking the 4-day forecast…",
   find_facilities: "Finding facilities…",
   save_week_plan: "Writing your plan…",
+  save_season_plan: "Mapping out your season…",
   update_plan_sessions: "Updating your plan…",
   set_session_done: "Ticking it off…",
   get_live_route_status: "Checking the route ahead…",

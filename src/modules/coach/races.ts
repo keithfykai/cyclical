@@ -40,3 +40,13 @@ export function raceFields(r: Race): { race_type: RaceType | ""; race_distance_k
   const keep = km != null && sport && sport !== "triathlon" && !(standard != null && near(km, standard, 0.3));
   return { race_type: type, race_distance_km: keep ? km : "" };
 }
+
+/**
+ * The course fields a picked race fills in: race_course from its course_notes and
+ * race_bike_elevation_m from its bike_elevation_m ("" when the race list has none).
+ */
+export function raceCourseFields(r: Race): { race_course: string; race_bike_elevation_m: number | "" } {
+  const notes = typeof r.course_notes === "string" ? r.course_notes.trim().slice(0, 400) : "";
+  const m = typeof r.bike_elevation_m === "number" && Number.isFinite(r.bike_elevation_m) && r.bike_elevation_m >= 0 && r.bike_elevation_m <= 5000 ? Math.round(r.bike_elevation_m) : "";
+  return { race_course: notes, race_bike_elevation_m: m };
+}

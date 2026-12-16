@@ -9,6 +9,7 @@ import { CoachEngine, getCoachEngine } from "./coachEngine.ts";
 import { CHIPS, THUMB } from "./labels.ts";
 import { PlanCard, PlanUpdateCard } from "./PlanCard.tsx";
 import { ProfileView } from "./ProfileView.tsx";
+import { SeasonSavedCard } from "./SeasonCard.tsx";
 import * as L from "../../lib/index.ts";
 
 /** Re-render when the coach engine changes. */
@@ -132,6 +133,7 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
             // coachText escapes the text before adding its own markup.
             case "coach": return <div className="coach-msg coach" key={i} dangerouslySetInnerHTML={{ __html: L.coachText(v.text) }} />;
             case "error": return <div className="coach-msg error" role="alert" key={i}>{v.text}</div>;
+            case "season": return v.season && Array.isArray(v.season.phases) && v.season.phases.length ? <SeasonSavedCard key={i} season={v.season} onSee={() => engine.setTab("profile")} /> : null;
             case "plan": return v.plan && Array.isArray(v.plan.sessions) ? <PlanCard key={i} engine={engine} plan={v.plan} source={i} /> : null;
             default: return null;
           }

@@ -2,8 +2,9 @@
 import * as L from "../../lib/index.ts";
 import type { Plan, PlanChange } from "../../lib/index.ts";
 import { useService } from "../../app/store.ts";
-import type { CoachEngine } from "./coachEngine.ts";
+import type { CoachEngine, PlanSource } from "./coachEngine.ts";
 import { SPORT_EMOJI, TIME_LABEL, shortDay } from "./labels.ts";
+import "./season.css"; // .plan-issues
 
 export function PlanUpdateCard({ v, onSeePlan }: { v: { reason: string; changes: PlanChange[] }; onSeePlan: () => void }) {
   return (
@@ -26,13 +27,18 @@ export function PlanUpdateCard({ v, onSeePlan }: { v: { reason: string; changes:
  * `source` is the chat view index the plan came from, or "current" for the saved plan, which also
  * gets Done checkboxes.
  */
-export function PlanCard({ engine, plan, source }: { engine: CoachEngine; plan: Plan; source: number | "current" }) {
+export function PlanCard({ engine, plan, source }: { engine: CoachEngine; plan: Plan; source: PlanSource }) {
   const conditions = useService("conditions");
   const outlook = conditions ? conditions.cachedOutlook() : null;
   const current = source === "current";
   return (
     <div className="plan-card">
       <div className="plan-head"><strong>{plan.title}</strong>{plan.focus ? <span>{plan.focus}</span> : null}</div>
+      {Array.isArray(plan.issues) && plan.issues.length ? (
+        <ul className="plan-issues" aria-label="Plan check notes">
+          {plan.issues.map((t, k) => <li key={k}>⚠️ {t}</li>)}
+        </ul>
+      ) : null}
       <ol className="plan-days">
         {plan.sessions.map((x, j) => {
           const wx = outlook && outlook.find((o) => o.date === x.date);
@@ -72,6 +78,38 @@ export function PlanCard({ engine, plan, source }: { engine: CoachEngine; plan: 
         })}
       </ol>
       <p className="plan-foot">Weather icons come from NEA's 4-day outlook, where it covers the day.</p>
+    </div>
+  );
+}
+
+/** The other stored weeks under the current plan: recent weeks (planned vs done) and upcoming ones. */
+export function WeekList({ engine, current }: { engine: CoachEngine; current: Plan }) {
+  const first = L.weekRange(current)[0];
+  const others = engine.weeks.filter((w) => L.weekRange(w)[0] !== first);
+  if (!others.length) return null;
+  const past = others.filter((w) => L.weekRange(w)[0] < first).slice(-6).reverse();
+  const next = others.filter((w) => L.weekRange(w)[0] > first);
+  return (
+    <div className="week-list">
+      {next.length ? <p className="season-sub">Coming up</p> : null}
+      {next.map((w) => {
+        const start = L.weekRange(w)[0];
+        return (
+          <details key={start} className="week-item">
+            <summary><span className="season-ms-date">{shortDay(start)}</span> {w.title} <small>· {L.formatDuration(L.weekHours(w))}</small></summary>
+            <PlanCard engine={engine} plan={w} source={`week:${start}`} />
+          </details>
+        );
+      })}
+      {past.length ? <p className="season-sub">Recent weeks</p> : null}
+      {past.length ? (
+        <ul className="season-ms">
+          {past.map((w) => {
+            const x = L.weekSummary(w);
+            return <li key={x.week_start}><span className="season-ms-date">{shortDay(x.week_start)}</span> {x.done} of {x.sessions} done <small>· {x.done_h} of {x.planned_h} h</small></li>;
+          })}
+        </ul>
+      ) : null}
     </div>
   );
 }

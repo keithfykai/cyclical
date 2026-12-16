@@ -1,0 +1,28 @@
+/* The season plan card (My profile) and its chat note. */
+.season-line { position: relative; display: flex; height: 12px; border-radius: 99px; overflow: hidden; background: var(--line); margin: 2px 0 4px; }
+.season-seg { display: block; height: 100%; }
+.season-seg + .season-seg { border-left: 2px solid var(--surface); }
+.ph-base { --ph: #5b9bd5; }
+.ph-build { --ph: #e0a030; }
+.ph-peak { --ph: #d9534f; }
+.ph-taper { --ph: #7cb87c; }
+.ph-race_week { --ph: #8e6cc8; }
+.season-seg { background: var(--ph, var(--brand)); }
+.season-now { position: absolute; top: -2px; bottom: -2px; width: 3px; margin-left: -1px; background: var(--ink, #111); border-radius: 2px; }
+.season-week { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; border-left: 4px solid var(--ph, var(--brand)); background: var(--surface); }
+.season-week strong { font-size: 14px; }
+.season-week span { font-size: 13px; color: var(--muted); }
+.season-phases { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.season-phases li { display: grid; grid-template-columns: 6.5em 1fr auto; gap: 2px 8px; align-items: baseline; font-size: 13px; padding-left: 8px; border-left: 3px solid var(--ph, var(--line)); }
+.season-phases li.is-now { font-weight: 600; }
+.season-phases small { grid-column: 1 / -1; color: var(--muted); font-weight: 400; }
+.season-phases span:last-of-type { color: var(--muted); }
+.season-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+.season-ms { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 13px; }
+.season-ms-date { color: var(--muted); display: inline-block; min-width: 7em; }
+.season-saved .season-line { margin-bottom: 8px; }
+.plan-issues { margin: 0 0 8px; padding: 6px 10px 6px 24px; border-radius: 8px; background: color-mix(in srgb, #e0a030 14%, transparent); font-size: 12.5px; }
+.plan-issues li + li { margin-top: 2px; }
+.week-list { display: grid; gap: 4px; }
+.week-item summary { cursor: pointer; font-size: 13px; padding: 2px 0; }
+.week-item .plan-card { margin-top: 6px; }

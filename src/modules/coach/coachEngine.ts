@@ -6,7 +6,7 @@
 // across awaits and the coach service (used by the account and live modules) reads and replaces it
 // synchronously. React components re-render from `version` (useCoachEngine in Coach.tsx).
 import * as L from "../../lib/index.ts";
-import type { ChatMessage, Hazard, LiveStatusForModel, Plan, PlanChange, Profile } from "../../lib/index.ts";
+import type { ChatMessage, Hazard, LiveStatusForModel, Plan, PlanChange, PlanCheckContext, PlanIssue, Profile, Season, WeekPlan } from "../../lib/index.ts";
 import { CFG } from "../../config.ts";
 import { getService, setAppState } from "../../app/store.ts";
 import type { CoachService, CoachState } from "../../app/types.ts";
@@ -25,10 +25,12 @@ export type ViewItem =
   | { type: "coach"; text: string }
   | { type: "error"; text: string }
   | { type: "plan"; plan: Plan }
+  | { type: "season"; season: Season }
   | { type: "plan-update"; reason: string; changes: PlanChange[] };
 
 export interface CoachData {
   profile: Profile | null;
+  /** The saved plan: the current week at the top level, plus `weeks` and `season` (lib composePlan). */
   plan: Plan | null;
   messages: ChatMessage[];
   view: ViewItem[];
@@ -37,6 +39,8 @@ export interface CoachData {
 
 export interface Photo { full: string; thumb: string }
 export type Tab = "chat" | "profile";
+/** Where a plan card's plan comes from: a chat view index, the current week, or a stored week by its first date. */
+export type PlanSource = number | "current" | `week:${string}`;
 export interface Race {
   name: string;
   date: string;
@@ -47,8 +51,19 @@ export interface Race {
   /** The race distance in km, when the Worker knows it. */
   distance_km?: number | null;
   url?: string;
+  /** ISO 3166-1 alpha-2 country code, e.g. "JP". */
+  country?: string;
+  /** Short course facts (climbing, water, conditions). */
+  course_notes?: string;
+  /** Total bike climbing in metres. */
+  bike_elevation_m?: number;
 }
 interface ToolCall { id: string; function: { name: string; arguments?: string } }
+
+/** How many times a plan with check errors is sent back to the coach before it's saved anyway. */
+export const MAX_PLAN_REJECTS = 2;
+const RECOVERY_TITLE = /recovery|deload|easy week|lighter week/i;
+const issueText = (list: readonly PlanIssue[]) => list.map((x) => x.message);
 
 const newSession = (): string => crypto.randomUUID();
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -120,6 +135,8 @@ export class CoachEngine {
   // Race list cache (coach.js loadRaces).
   private races: Race[] | null = null;
   private racesAt = 0;
+  /** Plans the checks sent back this turn (reset when a plan is saved or a new message is sent). */
+  private planRejects = 0;
 
   constructor(url = CFG.COACH_URL) {
     this.url = url || "";
@@ -215,8 +232,10 @@ export class CoachEngine {
 
   // ---------- Plans ----------
   /** A plan card's button: `source` is the view index the plan came from, or "current". */
-  planAction(source: number | "current", session: number, act: number): void {
-    const plan = source === "current" ? this.s.plan : (this.s.view[source] as { plan?: Plan } | undefined)?.plan;
+  planAction(source: PlanSource, session: number, act: number): void {
+    const plan = source === "current" ? this.currentPlan
+      : typeof source === "string" ? this.weeks.find((w) => `week:${L.weekRange(w)[0]}` === source)
+      : (this.s.view[source] as { plan?: Plan } | undefined)?.plan;
     const x = plan && plan.sessions[session];
     const a = x && L.sessionActions(x)[act];
     if (!a) return;
@@ -227,23 +246,50 @@ export class CoachEngine {
     else if (a.action === "pools") planner.showPools();
     else if (a.action === "gyms") planner.showGyms();
   }
+  /** Every stored week, sorted. */
+  get weeks(): WeekPlan[] { return L.planWeeks(this.s.plan); }
+  get season(): Season | null { return (this.s.plan && this.s.plan.season) || null; }
+  /** The saved plan with today's week at the top level (what My profile, Today and the calendar show). */
+  get currentPlan(): Plan | null {
+    return this.s.plan ? L.composePlan(this.weeks, this.season, todaySG()) : null;
+  }
+  /** Store weeks (and the season) as the saved plan. */
+  private storePlan(weeks: WeekPlan[], season: Season | null = this.season): void {
+    this.s.plan = L.composePlan(weeks, season, todaySG());
+  }
+  /** Tick a session of the current week (My profile's plan card). */
   setDone(index: number, done: boolean): void {
-    if (!this.s.plan) return;
-    const x = this.s.plan.sessions[index];
-    if (!x) return;
-    if (done) x.done = true; else delete x.done;
+    const weeks = this.weeks;
+    const i = L.currentWeekIndex(weeks, todaySG());
+    const w = weeks[i];
+    if (!w || !w.sessions[index]) return;
+    const sessions = w.sessions.map((x, j) => {
+      if (j !== index) return x;
+      const y = { ...x };
+      if (done) y.done = true; else delete y.done;
+      return y;
+    });
+    weeks[i] = { ...w, sessions };
+    this.storePlan(weeks);
     this.save();
     this.bump(); // tell every subscriber (the home page's Today card and calendar), not just the open tab
   }
   /**
-   * Remove the saved training plan (My profile's "Clear plan"). Plans already shown in the chat
-   * history stay there as a record; the home page, calendar and coach no longer use them.
+   * Remove the saved week plans (My profile's "Clear plan"); the season plan stays. Plans already
+   * shown in the chat history stay there as a record; the home page, calendar and coach no longer use them.
    */
   clearPlan(): void {
-    if (!this.s.plan) return;
-    this.s.plan = null;
+    if (!this.weeks.length) return;
+    this.storePlan([]);
     this.save();
     this.bump(); // the Today card and calendar update at once
+  }
+  /** Remove the season plan (the weekly plans stay). */
+  clearSeason(): void {
+    if (!this.season) return;
+    this.storePlan(this.weeks, null);
+    this.save();
+    this.bump();
   }
   /** "Ask the coach for a plan" on the profile tab. */
   ask(text: string): void {
@@ -318,6 +364,7 @@ export class CoachEngine {
     }
     // Older photos become short notes; only this message's photos are sent in full.
     s.messages = L.stripImages(s.messages);
+    this.planRejects = 0;
     const snapshot = s.messages.length;
     const sending = alert ? [] : this.photos;
     if (!alert) { this.photos = []; }
@@ -387,8 +434,17 @@ export class CoachEngine {
   async runTool(name: string, args: Record<string, unknown>): Promise<unknown> {
     const s = this.s;
     switch (name) {
-      case "get_app_context":
-        return { ...appContext(), has_saved_plan: !!s.plan, saved_plan_title: s.plan ? s.plan.title : null };
+      case "get_app_context": {
+        const cur = this.currentPlan;
+        const weeks = this.weeks;
+        return {
+          ...appContext(),
+          has_saved_plan: weeks.length > 0,
+          saved_plan_title: cur && cur.sessions.length ? cur.title : null,
+          stored_weeks: weeks.map((w) => L.weekRange(w)[0]),
+          has_season_plan: !!this.season,
+        };
+      }
       case "get_athlete_profile":
         return s.profile ? { saved: true, ...s.profile } : { saved: false };
       case "save_athlete_profile":
@@ -409,29 +465,86 @@ export class CoachEngine {
       case "save_week_plan": {
         const { plan, warnings } = L.normalizePlan(args);
         if (!plan.sessions.length) return { ok: false, error: "The plan had no valid sessions. Each needs a date (YYYY-MM-DD) and a sport." };
-        s.plan = plan;
+        const weeks = L.addWeek(this.weeks, plan);
+        const issues = L.validatePlan(plan, s.profile, this.checkContext(plan, weeks));
+        const errors = issues.filter((x) => x.level === "error");
+        if (errors.length && this.planRejects < MAX_PLAN_REJECTS) {
+          this.planRejects++;
+          return { ok: false, saved: false, issues, hint: L.PLAN_FIX_HINT };
+        }
+        this.planRejects = 0;
+        if (issues.length) plan.issues = issueText(issues); else delete plan.issues;
+        this.storePlan(weeks);
+        const cur = this.currentPlan;
         s.view.push({ type: "plan", plan });
         this.save();
         this.render();
-        return { ok: true, shown_to_athlete: true, sessions: plan.sessions.length, warnings };
+        const first = L.weekRange(plan)[0];
+        return {
+          ok: true, saved: true, shown_to_athlete: true, sessions: plan.sessions.length, warnings,
+          issues, is_current_week: !!cur && cur.sessions.length > 0 && L.weekRange(cur)[0] === first,
+        };
       }
       case "update_plan_sessions": {
-        if (!s.plan) return { ok: false, error: "There's no saved plan yet. Write one with save_week_plan." };
-        const { plan, changes, warnings } = L.mergePlanSessions(s.plan, args.sessions);
-        if (!changes.length) return { ok: false, error: "No valid sessions to change. Each needs a date (YYYY-MM-DD) and a sport.", warnings };
-        s.plan = plan;
+        const weeks = this.weeks;
+        if (!weeks.length) return { ok: false, error: "There's no saved plan yet. Write one with save_week_plan." };
+        const { plan: clean, warnings } = L.normalizePlan({ sessions: args.sessions });
+        if (!clean.sessions.length) return { ok: false, error: "No valid sessions to change. Each needs a date (YYYY-MM-DD) and a sport.", warnings };
+        // Each change goes to the stored week holding its date (else the current week).
+        const cur = L.currentWeekIndex(weeks, todaySG());
+        const groups = new Map<number, unknown[]>();
+        for (const u of clean.sessions) {
+          let i = weeks.findIndex((w) => { const [a, b] = L.weekRange(w); return a <= u.date && u.date <= b; });
+          if (i < 0) i = cur;
+          groups.set(i, [...(groups.get(i) || []), u]);
+        }
+        const next = weeks.slice();
+        const changes: PlanChange[] = [];
+        const issues: PlanIssue[] = [];
+        for (const [i, list] of groups) {
+          const merged = L.mergePlanSessions(next[i] as Plan, list);
+          next[i] = merged.plan;
+          changes.push(...merged.changes);
+          warnings.push(...merged.warnings);
+          issues.push(...L.validatePlan(merged.plan, s.profile, this.checkContext(merged.plan, next, true)));
+        }
+        const errors = issues.filter((x) => x.level === "error");
+        if (errors.length && this.planRejects < MAX_PLAN_REJECTS) {
+          this.planRejects++;
+          return { ok: false, saved: false, issues, hint: L.PLAN_FIX_HINT };
+        }
+        this.planRejects = 0;
+        for (const i of groups.keys()) {
+          const own = L.validatePlan(next[i], s.profile, this.checkContext(next[i], next, true));
+          next[i] = { ...next[i] };
+          if (own.length) next[i].issues = issueText(own); else delete next[i].issues;
+        }
+        this.storePlan(next);
+        changes.sort((a, b) => a.date.localeCompare(b.date));
         s.view.push({ type: "plan-update", reason: String(args.reason || "").slice(0, 200), changes });
         this.save();
         this.render();
-        return { ok: true, shown_to_athlete: true, changes, warnings };
+        return { ok: true, saved: true, shown_to_athlete: true, changes, warnings, issues };
       }
       case "set_session_done": {
         const date = String(args.date ?? "");
-        const next = L.setSessionDone(s.plan, date, args.done === true);
-        if (!next) return { ok: false, error: `No training session on ${args.date} in the saved plan.` };
-        s.plan = next;
+        const weeks = this.weeks;
+        const i = weeks.findIndex((w) => L.setSessionDone(w, date, args.done === true));
+        if (i < 0) return { ok: false, error: `No training session on ${args.date} in the saved plan.` };
+        weeks[i] = L.setSessionDone(weeks[i], date, args.done === true) as WeekPlan;
+        this.storePlan(weeks);
         this.save();
-        return { ok: true, date: args.date, done: args.done === true, progress: L.planProgress(s.plan) };
+        this.bump();
+        return { ok: true, date: args.date, done: args.done === true, progress: L.planProgress(weeks[i]) };
+      }
+      case "save_season_plan": {
+        const { season, warnings } = L.normalizeSeason(args, todaySG());
+        if (!season) return { ok: false, error: "The season plan needs phases, each with a phase name and start and end dates (YYYY-MM-DD).", warnings };
+        this.storePlan(this.weeks, season);
+        s.view.push({ type: "season", season });
+        this.save();
+        this.render();
+        return { ok: true, saved: true, shown_to_athlete: true, phases: season.phases.length, weeks: season.weeks.length, milestones: season.milestones.length, warnings, this_week: L.seasonWeek(season, todaySG()) };
       }
       case "get_live_route_status": {
         const live = getService("live");
@@ -449,11 +562,33 @@ export class CoachEngine {
     }
   }
 
+  /** What the plan checks need to know about a week: its season phase and target, and last week's load. */
+  private checkContext(week: WeekPlan, weeks: readonly WeekPlan[], partial = false): PlanCheckContext {
+    const season = this.season;
+    const first = L.weekRange(week)[0];
+    const ctx: PlanCheckContext = {};
+    if (partial) ctx.partial = true;
+    const sw = L.seasonWeek(season, first);
+    if (sw) {
+      ctx.phase = sw.phase;
+      if (sw.recovery) ctx.recovery = true;
+      if (sw.hours !== undefined) ctx.target_hours = sw.hours;
+    }
+    if (!ctx.recovery && RECOVERY_TITLE.test(week.title)) ctx.recovery = true;
+    const prev = L.previousWeekLoad(weeks.filter((w) => w !== week), first);
+    if (prev) {
+      ctx.previous_hours = prev.hours;
+      const before = weeks.find((w) => { const [a, b] = L.weekRange(w); return a < first && b >= L.addDaysIso(first, -7) && w !== week; });
+      if (L.seasonWeek(season, L.addDaysIso(first, -7))?.recovery || (before && RECOVERY_TITLE.test(before.title))) ctx.previous_recovery = true;
+    }
+    return ctx;
+  }
+
   // ---------- The coach service ----------
   /** Everything the coach keeps, for syncing to the athlete's account. */
   getState(): CoachState {
     const s = this.s;
-    return { profile: s.profile, plan: s.plan, messages: s.messages, view: s.view, session: s.session };
+    return { profile: s.profile, plan: this.currentPlan, messages: s.messages, view: s.view, session: s.session };
   }
   /** Replace the coach's state (from the account), without reporting it back as a change. */
   setState(next: Partial<CoachState>): boolean {

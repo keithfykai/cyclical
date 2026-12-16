@@ -77,6 +77,10 @@ export interface Profile {
   race_date?: string;
   race_location?: string;
   race_url?: string;
+  /** Course facts from the race list or the athlete (climbing, conditions, water temperature). */
+  race_course?: string;
+  /** Total bike climbing on the race course in metres. */
+  race_bike_elevation_m?: number;
   goal?: string;
   experience?: Experience;
   methodology?: Methodology;
@@ -123,6 +127,8 @@ export function normalizeProfile(saved: Profile | null | undefined, update: Reco
   set("race_date", isoDate(u.race_date));
   set("race_location", cut(u.race_location, 80) || undefined);
   set("race_url", typeof u.race_url === "string" && /^https:\/\/[^\s"<>]+$/.test(u.race_url.trim()) ? u.race_url.trim().slice(0, 300) : undefined);
+  set("race_course", cut(u.race_course, 400) || undefined);
+  set("race_bike_elevation_m", clampNum(u.race_bike_elevation_m, 0, 5000));
   set("goal", cut(u.goal, 120) || undefined);
   oneOf("experience", EXPERIENCE);
   oneOf("methodology", METHODOLOGIES);
@@ -166,7 +172,7 @@ export function trainingPhase(raceDate: string | null | undefined, today: string
 export const PLAN_SPORTS = ["ride", "run", "swim", "brick", "strength", "rest"] as const;
 export type PlanSport = (typeof PLAN_SPORTS)[number];
 export type TimeOfDay = "early_morning" | "morning" | "evening" | "any";
-const PLAN_LIMITS = { ride: [3, 150], run: [1, 50], elevation: [0, 1000], swim: [100, 10000] } as const;
+export const PLAN_LIMITS = { ride: [3, 200], run: [1, 50], elevation: [0, 1000], swim: [100, 10000] } as const;
 
 /** One day of a training plan. */
 export interface PlanSession {
@@ -184,11 +190,23 @@ export interface PlanSession {
   run_km?: number;
   swim_m?: number;
 }
-export interface Plan {
+/** One week of training: what save_week_plan delivers. */
+export interface WeekPlan {
   title: string;
   week_start?: string;
   focus?: string;
   sessions: PlanSession[];
+  /** Plan check notes shown to the athlete (warnings, or errors the coach couldn't fix). */
+  issues?: string[];
+}
+/**
+ * The saved plan (localStorage coach:v1 and Firestore users/{uid}.plan): the current week at the
+ * top level (same shape as a single week, so older readers and the Telegram bot keep working),
+ * plus the season plan and every stored week (past and upcoming, the current one included).
+ */
+export interface Plan extends WeekPlan {
+  season?: Season;
+  weeks?: WeekPlan[];
 }
 
 /** How much of a plan is done: { done, total } over sessions that aren't rest days. */
@@ -207,22 +225,32 @@ export interface CoachContext {
     focus: string;
     sessions: (Partial<PlanSession> & { date: string; sport: PlanSport; title: string; status: SessionStatus })[];
   };
+  /** The season plan in brief, with this and next week's targets. */
+  season?: SeasonSummary;
+  /** Stored weeks before the current one, oldest first: planned vs done. */
+  recent_weeks?: WeekSummary[];
+  /** Stored weeks after the current one. */
+  upcoming_weeks?: { week_start: string; title: string; planned_h: number }[];
 }
 
 /**
- * What the coach is told at the start of every request: the saved profile, the race countdown and
- * the current plan with which sessions are done (past, unticked sessions count as not done).
+ * What the coach is told at the start of every request: the saved profile, the race countdown,
+ * the current week with which sessions are done (past, unticked sessions count as not done), the
+ * season plan's targets for this and next week, and a short history of recent weeks.
  */
 export function coachContext(profile: Profile | null | undefined, plan: Partial<Plan> | null | undefined, today: string): CoachContext {
   const p = profile && Object.keys(profile).length ? profile : null;
   const ctx: CoachContext = { today, profile: p };
   const ph = p && trainingPhase(p.race_date, today);
   if (ph) ctx.race_countdown = ph;
-  if (plan && Array.isArray(plan.sessions) && plan.sessions.length) {
+  const weeks = planWeeks(plan);
+  const i = currentWeekIndex(weeks, today);
+  const cur = i >= 0 ? weeks[i] : null;
+  if (cur && cur.sessions.length) {
     ctx.current_plan = {
-      title: plan.title as string,
-      focus: plan.focus || "",
-      sessions: plan.sessions.map((x) => {
+      title: cur.title,
+      focus: cur.focus || "",
+      sessions: cur.sessions.map((x) => {
         const status: SessionStatus = x.done ? "done" : x.date < today ? "not done" : x.date === today ? "today" : "upcoming";
         const keep: Record<string, unknown> = { date: x.date, sport: x.sport, title: x.title, status };
         for (const k of ["distance_km", "ride_km", "run_km", "swim_m", "elevation_m", "duration_min", "intensity"] as const) if (x[k] !== undefined) keep[k] = x[k];
@@ -230,6 +258,11 @@ export function coachContext(profile: Profile | null | undefined, plan: Partial<
       }),
     };
   }
+  const season = plan && plan.season;
+  if (season && Array.isArray(season.phases) && season.phases.length) ctx.season = seasonSummary(season, today);
+  if (i > 0) ctx.recent_weeks = weeks.slice(Math.max(0, i - 6), i).map((w) => weekSummary(w, today));
+  const later = i >= 0 ? weeks.slice(i + 1) : [];
+  if (later.length) ctx.upcoming_weeks = later.slice(0, 8).map((w) => ({ week_start: weekRange(w)[0], title: w.title, planned_h: round1(weekHours(w)) }));
   return ctx;
 }
 
@@ -385,3 +418,436 @@ export function stripImages(messages: readonly ChatMessage[] | null | undefined)
     return { role: "user", content: `${text}${n ? `\n[${n} photo${n > 1 ? "s" : ""} shared earlier; see the coach's reply about ${n > 1 ? "them" : "it"}]` : ""}`.trim() };
   });
 }
+
+// ---------- Season plan ----------
+
+export const SEASON_PHASES = ["base", "build", "peak", "taper", "race_week"] as const;
+export type SeasonPhaseName = (typeof SEASON_PHASES)[number];
+export const MILESTONE_KINDS = ["long_ride", "long_run", "long_swim", "brick", "rehearsal", "test", "open_water", "race", "other"] as const;
+export type MilestoneKind = (typeof MILESTONE_KINDS)[number];
+
+export interface SeasonPhase {
+  phase: SeasonPhaseName;
+  start: string;
+  end: string;
+  /** Typical weekly hours in this block (a week entry overrides it). */
+  weekly_hours?: number;
+  focus?: string;
+}
+export interface SeasonWeek {
+  week_start: string;
+  hours?: number;
+  recovery?: boolean;
+  note?: string;
+}
+export interface SeasonMilestone {
+  date: string;
+  kind: MilestoneKind;
+  title: string;
+  target?: string;
+}
+/** The macrocycle from today to race day (save_season_plan). */
+export interface Season {
+  title: string;
+  race_date?: string;
+  created?: string;
+  phases: SeasonPhase[];
+  weeks: SeasonWeek[];
+  milestones: SeasonMilestone[];
+  notes?: string;
+}
+
+const DAY_MS = 86400000;
+/** A YYYY-MM-DD plus n days. */
+export const addDaysIso = (d: string, n: number): string => new Date(Date.parse(d) + n * DAY_MS).toISOString().slice(0, 10);
+const daysBetween = (a: string, b: string): number => Math.round((Date.parse(b) - Date.parse(a)) / DAY_MS);
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+
+/**
+ * Check a season plan from the coach: phases sorted with valid date ranges, week targets and
+ * milestones kept to known, sane values. Returns { season: null } with no usable phase.
+ */
+export function normalizeSeason(raw: unknown, today = ""): { season: Season | null; warnings: string[] } {
+  const warnings: string[] = [];
+  const r = (raw || {}) as Record<string, unknown>;
+  const list = (v: unknown, n: number) => (Array.isArray(v) ? v.slice(0, n) : []) as Record<string, unknown>[];
+  const phases: SeasonPhase[] = [];
+  for (const x of list(r.phases, 12)) {
+    const start = isoDate(x?.start), end = isoDate(x?.end);
+    if (!x || !SEASON_PHASES.includes(x.phase as SeasonPhaseName) || !start || !end || end < start) { warnings.push("Skipped a phase with no valid name or dates."); continue; }
+    const ph: SeasonPhase = { phase: x.phase as SeasonPhaseName, start, end };
+    const h = clampNum(x.weekly_hours, 1, 40);
+    if (h !== undefined) ph.weekly_hours = h;
+    const focus = cut(x.focus, 160);
+    if (focus) ph.focus = focus;
+    phases.push(ph);
+  }
+  phases.sort((a, b) => a.start.localeCompare(b.start));
+  for (let i = 1; i < phases.length; i++) if (phases[i].start <= phases[i - 1].end) warnings.push(`The ${phases[i - 1].phase} and ${phases[i].phase} phases overlap.`);
+  if (!phases.length) return { season: null, warnings: [...warnings, "A season plan needs at least one phase with a start and end date."] };
+  const weeks = new Map<string, SeasonWeek>();
+  for (const x of list(r.weeks, 80)) {
+    const week_start = isoDate(x?.week_start);
+    if (!week_start) continue;
+    const w: SeasonWeek = { week_start };
+    const h = clampNum(x.hours, 0, 40);
+    if (h !== undefined) w.hours = h;
+    if (x.recovery === true) w.recovery = true;
+    const note = cut(x.note, 120);
+    if (note) w.note = note;
+    weeks.set(week_start, w);
+  }
+  const milestones: SeasonMilestone[] = [];
+  for (const x of list(r.milestones, 40)) {
+    const date = isoDate(x?.date), title = cut(x?.title, 80);
+    if (!date || !title) continue;
+    const m: SeasonMilestone = { date, kind: MILESTONE_KINDS.includes(x.kind as MilestoneKind) ? (x.kind as MilestoneKind) : "other", title };
+    const target = cut(x.target, 80);
+    if (target) m.target = target;
+    milestones.push(m);
+  }
+  milestones.sort((a, b) => a.date.localeCompare(b.date));
+  const season: Season = {
+    title: cut(r.title, 80) || "Your season",
+    phases,
+    weeks: [...weeks.values()].sort((a, b) => a.week_start.localeCompare(b.week_start)),
+    milestones,
+  };
+  const race = isoDate(r.race_date);
+  if (race) season.race_date = race;
+  if (isoDate(today)) season.created = today;
+  const notes = cut(r.notes, 400);
+  if (notes) season.notes = notes;
+  return { season, warnings };
+}
+
+/** Where a date falls in the season: its phase, week number, hour target and milestones that week. */
+export interface SeasonWeekInfo {
+  phase: SeasonPhaseName;
+  week: number;
+  of: number;
+  hours?: number;
+  recovery: boolean;
+  focus?: string;
+  note?: string;
+  milestones: SeasonMilestone[];
+}
+
+/** The season week holding `date` (the 7 days from it for milestones), or null outside the season. */
+export function seasonWeek(season: Season | null | undefined, date: string): SeasonWeekInfo | null {
+  if (!season || !Array.isArray(season.phases) || !season.phases.length || !isoDate(date)) return null;
+  const ph = season.phases.find((p) => p.start <= date && date <= p.end);
+  if (!ph) return null;
+  const first = season.phases[0].start;
+  const last = season.phases[season.phases.length - 1].end;
+  const w = (season.weeks || []).find((x) => x.week_start <= date && date < addDaysIso(x.week_start, 7));
+  const end = addDaysIso(date, 6);
+  const out: SeasonWeekInfo = {
+    phase: ph.phase,
+    week: Math.floor(daysBetween(first, date) / 7) + 1,
+    of: Math.ceil((daysBetween(first, last) + 1) / 7),
+    recovery: !!(w && w.recovery),
+    milestones: (season.milestones || []).filter((m) => m.date >= date && m.date <= end),
+  };
+  const hours = w && w.hours !== undefined ? w.hours : ph.weekly_hours;
+  if (hours !== undefined) out.hours = hours;
+  if (ph.focus) out.focus = ph.focus;
+  if (w && w.note) out.note = w.note;
+  return out;
+}
+
+export interface SeasonSummary {
+  title: string;
+  phases: { phase: SeasonPhaseName; start: string; end: string; weekly_hours?: number }[];
+  this_week: SeasonWeekInfo | null;
+  next_week: SeasonWeekInfo | null;
+  next_milestones: SeasonMilestone[];
+}
+
+/** The season in brief for the coach context: phases, this and next week's targets, next milestones. */
+export function seasonSummary(season: Season, today: string): SeasonSummary {
+  return {
+    title: season.title,
+    phases: season.phases.map(({ phase, start, end, weekly_hours }) => (weekly_hours === undefined ? { phase, start, end } : { phase, start, end, weekly_hours })),
+    this_week: seasonWeek(season, today),
+    next_week: seasonWeek(season, addDaysIso(today, 7)),
+    next_milestones: (season.milestones || []).filter((m) => m.date >= today).slice(0, 4),
+  };
+}
+
+// ---------- Plan history ----------
+
+/** How many stored weeks are kept: recent past weeks and upcoming ones (Firestore docs stay small). */
+export const KEEP_PAST_WEEKS = 12;
+export const KEEP_UPCOMING_WEEKS = 8;
+
+/** A stored week's first and last dates (from its sessions, else week_start). */
+export function weekRange(w: Pick<WeekPlan, "sessions" | "week_start">): [string, string] {
+  const dates = (w.sessions || []).map((x) => x.date).sort();
+  const first = dates[0] || w.week_start || "";
+  return [first, dates[dates.length - 1] || (first && addDaysIso(first, 6))];
+}
+
+const weekOnly = (p: Partial<Plan>): WeekPlan => {
+  const w: WeekPlan = { title: p.title || "Your training week", sessions: Array.isArray(p.sessions) ? p.sessions : [] };
+  if (p.week_start) w.week_start = p.week_start;
+  if (p.focus) w.focus = p.focus;
+  if (Array.isArray(p.issues) && p.issues.length) w.issues = p.issues;
+  return w;
+};
+
+/** Every stored week, sorted by date. An older saved plan (one week, no weeks list) is one week. */
+export function planWeeks(plan: Partial<Plan> | null | undefined): WeekPlan[] {
+  if (!plan) return [];
+  const list = Array.isArray(plan.weeks) && plan.weeks.length
+    ? plan.weeks.filter((w) => w && Array.isArray(w.sessions) && w.sessions.length)
+    : Array.isArray(plan.sessions) && plan.sessions.length ? [weekOnly(plan)] : [];
+  return list.slice().sort((a, b) => weekRange(a)[0].localeCompare(weekRange(b)[0]));
+}
+
+/** The current week: the one holding today, else the nearest upcoming one, else the latest. -1 for none. */
+export function currentWeekIndex(weeks: readonly WeekPlan[], today: string): number {
+  let best = -1;
+  weeks.forEach((w, i) => {
+    const [a, b] = weekRange(w);
+    if (a <= today && today <= b) best = i; // sorted, so the latest-starting holder wins
+  });
+  if (best >= 0) return best;
+  const next = weeks.findIndex((w) => weekRange(w)[0] > today);
+  return next >= 0 ? next : weeks.length - 1;
+}
+
+/**
+ * Add a week to the stored weeks. Sessions of other weeks on the new week's dates are replaced;
+ * a week left with no sessions is dropped. Weeks on other dates (and their done ticks) are kept.
+ */
+export function addWeek(weeks: readonly WeekPlan[], week: WeekPlan): WeekPlan[] {
+  const [a, b] = weekRange(week);
+  const out: WeekPlan[] = [];
+  for (const w of weeks) {
+    const sessions = w.sessions.filter((x) => x.date < a || x.date > b);
+    if (sessions.length === w.sessions.length) out.push(w);
+    else if (sessions.length) out.push({ ...w, sessions, week_start: sessions[0].date });
+  }
+  out.push(week);
+  return out.sort((x, y) => weekRange(x)[0].localeCompare(weekRange(y)[0]));
+}
+
+/** Keep the current week, the latest KEEP_PAST_WEEKS before it and the next KEEP_UPCOMING_WEEKS. */
+export function capWeeks(weeks: readonly WeekPlan[], today: string): WeekPlan[] {
+  const i = currentWeekIndex(weeks, today);
+  if (i < 0) return [];
+  return weeks.slice(Math.max(0, i - KEEP_PAST_WEEKS), i + 1 + KEEP_UPCOMING_WEEKS);
+}
+
+/**
+ * The saved plan from the stored weeks and season: the current week at the top level (what the
+ * Today card, calendar and Telegram bot read), with `weeks` and `season` alongside. Null when empty.
+ */
+export function composePlan(weeks: readonly WeekPlan[], season: Season | null | undefined, today: string): Plan | null {
+  const kept = capWeeks(weeks.slice().sort((a, b) => weekRange(a)[0].localeCompare(weekRange(b)[0])), today);
+  if (!kept.length && !season) return null;
+  const cur = kept[currentWeekIndex(kept, today)];
+  const plan: Plan = cur ? { ...cur } : { title: season ? season.title : "Your training week", focus: "", sessions: [] };
+  if (season) plan.season = season;
+  if (kept.length) plan.weeks = kept;
+  return plan;
+}
+
+/** Every stored session, in date order (the calendar shows upcoming weeks too). */
+export function allPlanSessions(plan: Partial<Plan> | null | undefined): PlanSession[] {
+  return planWeeks(plan).flatMap((w) => w.sessions).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const RIDE_KMH = 25;
+const RUN_MIN_PER_KM = 6.5;
+const SWIM_MIN_PER_KM = 25;
+
+/** A session's minutes: its duration, else an estimate from its distance. */
+export function sessionMinutes(s: Partial<PlanSession>): number {
+  if (s.sport === "rest") return 0;
+  if (s.duration_min && s.duration_min > 0) return s.duration_min;
+  if (s.sport === "ride") return ((s.distance_km || 0) / RIDE_KMH) * 60;
+  if (s.sport === "run") return (s.distance_km || 0) * RUN_MIN_PER_KM;
+  if (s.sport === "swim") return ((s.swim_m || 0) / 1000) * SWIM_MIN_PER_KM;
+  if (s.sport === "brick") return ((s.ride_km || 0) / RIDE_KMH) * 60 + (s.run_km || 0) * RUN_MIN_PER_KM;
+  if (s.sport === "strength") return 45;
+  return 0;
+}
+
+/** A brick's ride and run legs in minutes. */
+function brickLegs(s: Partial<PlanSession>): { ride: number; run: number } {
+  const ride = ((s.ride_km || 0) / RIDE_KMH) * 60, run = (s.run_km || 0) * RUN_MIN_PER_KM;
+  const total = sessionMinutes(s);
+  if (ride + run > 0) return { ride: (total * ride) / (ride + run), run: (total * run) / (ride + run) };
+  return { ride: total * 0.8, run: total * 0.2 };
+}
+
+/** A week's planned hours. */
+export function weekHours(w: Pick<WeekPlan, "sessions"> | null | undefined): number {
+  return ((w && w.sessions) || []).reduce((t, x) => t + sessionMinutes(x), 0) / 60;
+}
+
+export interface WeekSummary {
+  week_start: string;
+  title: string;
+  planned_h: number;
+  done_h: number;
+  sessions: number;
+  done: number;
+}
+
+/** Planned vs done for one stored week (rest days don't count as sessions). */
+export function weekSummary(w: WeekPlan, _today?: string): WeekSummary {
+  const work = w.sessions.filter((x) => x.sport !== "rest");
+  const done = work.filter((x) => x.done);
+  return {
+    week_start: weekRange(w)[0],
+    title: w.title,
+    planned_h: round1(weekHours(w)),
+    done_h: round1(weekHours({ sessions: done })),
+    sessions: work.length,
+    done: done.length,
+  };
+}
+
+/**
+ * The planned load of the 7 days before `first`, across every stored week: { hours, days } where
+ * days counts the dates that had an entry. Null when fewer than 5 of those days were planned.
+ */
+export function previousWeekLoad(weeks: readonly WeekPlan[], first: string): { hours: number; days: number } | null {
+  const from = addDaysIso(first, -7);
+  const before = weeks.flatMap((w) => w.sessions).filter((x) => x.date >= from && x.date < first);
+  const days = new Set(before.map((x) => x.date)).size;
+  return days >= 5 ? { hours: weekHours({ sessions: before }), days } : null;
+}
+
+// ---------- Plan checks ----------
+
+export interface PlanIssue {
+  level: "error" | "warning";
+  code: string;
+  message: string;
+}
+export interface PlanCheckContext {
+  /** The week's phase (from the season plan), else worked out from the race date. */
+  phase?: TrainingPhaseName;
+  /** A lighter recovery week. */
+  recovery?: boolean;
+  /** The season plan's hours for this week. */
+  target_hours?: number;
+  /** The previous stored week's planned hours. */
+  previous_hours?: number;
+  previous_recovery?: boolean;
+  /** Checking a changed week (update_plan_sessions): missing sessions only warn, so easing a week is fine. */
+  partial?: boolean;
+}
+
+const HARD = new Set(["intervals", "tempo", "race_pace"]);
+/** Long session minimums (min) in build and peak weeks, by race type. */
+const TRI_LONG: Record<TriRaceType, { ride: number; run: number }> = {
+  sprint: { ride: 60, run: 40 }, olympic: { ride: 90, run: 50 }, "70.3": { ride: 150, run: 60 }, ironman: { ride: 210, run: 60 },
+};
+const RUN_LONG: Record<RunRaceType, number> = { "5k": 45, "10k": 55, half_marathon: 75, marathon: 90, ultra: 120 };
+const fmtH = (min: number) => (min >= 60 ? `${round1(min / 60)} h` : `${Math.round(min)} min`);
+
+/**
+ * Check a week plan against sound training rules for the athlete's goal, phase and hours. Errors
+ * are things the coach should fix before saving; warnings are worth showing but don't block.
+ * Lenient in base, recovery, taper and race weeks.
+ */
+export function validatePlan(plan: Pick<WeekPlan, "sessions">, profile: Profile | null | undefined, ctx: PlanCheckContext = {}): PlanIssue[] {
+  const issues: PlanIssue[] = [];
+  const sessions = (plan && plan.sessions) || [];
+  if (!sessions.length) return [{ level: "error", code: "empty", message: "The plan has no sessions." }];
+  const p = profile || {};
+  const dates = [...new Set(sessions.map((x) => x.date))].sort();
+  const first = dates[0];
+  const phase = ctx.phase || trainingPhase(p.race_date, first)?.phase;
+  const recovery = !!ctx.recovery;
+  const late = phase === "taper" || phase === "race_week" || phase === "done";
+  const lenient = !phase || phase === "base" || late || recovery;
+  const PARTIAL_SOFT = new Set(["days", "long_ride", "long_run", "swims", "brick", "hours_low", "same_day"]);
+  const add = (level: PlanIssue["level"], code: string, message: string) => {
+    issues.push({ level: ctx.partial && PARTIAL_SOFT.has(code) ? "warning" : level, code, message });
+  };
+  const sev: PlanIssue["level"] = lenient ? "warning" : "error";
+
+  // Shape: 7 consecutive days, a rest or recovery day.
+  if (dates.length !== 7 || daysBetween(first, dates[dates.length - 1]) !== 6) add("error", "days", `The week covers ${dates.length} day${dates.length === 1 ? "" : "s"}; plan exactly 7 days in a row, one entry per date.`);
+  if (!sessions.some((x) => x.sport === "rest" || x.intensity === "recovery")) add("error", "rest", "Add at least one rest or recovery day.");
+
+  // Hard sessions: never on consecutive days, and no more than the methodology allows.
+  const hard = sessions.filter((x) => HARD.has(x.intensity || ""));
+  const hardDays = [...new Set(hard.map((x) => x.date))].sort();
+  for (let i = 1; i < hardDays.length; i++) {
+    if (daysBetween(hardDays[i - 1], hardDays[i]) === 1) add("error", "hard_back_to_back", `Hard sessions on ${hardDays[i - 1]} and ${hardDays[i]} are back to back; put an easy day between them.`);
+  }
+  const m = p.methodology;
+  const hardMax = m === "maf" ? (phase === "peak" || late ? 1 : 0) : m === "norwegian" || m === "time_crunched" ? 3 : 2;
+  if (hard.length > hardMax) {
+    add("error", "too_hard", m === "maf" && hardMax === 0
+      ? "Low heart rate (MAF) base weeks have no intervals, tempo or race-pace work: keep every session under the heart-rate cap."
+      : `${hard.length} hard sessions (intervals, tempo or race pace) is too many; keep it to ${hardMax} this week.`);
+  }
+
+  // Long sessions and key sessions for the goal sport.
+  const scale = phase === "base" || recovery ? 0.6 : 1;
+  const hoursTarget = ctx.target_hours ?? p.weekly_hours;
+  const capFor = (share: number, floor: number) => (hoursTarget ? Math.max(floor, hoursTarget * 60 * share) : Infinity);
+  const rides = sessions.filter((x) => x.sport === "ride");
+  const runs = sessions.filter((x) => x.sport === "run");
+  const bricks = sessions.filter((x) => x.sport === "brick");
+  const swims = sessions.filter((x) => x.sport === "swim");
+  const longestRide = Math.max(0, ...rides.map(sessionMinutes), ...bricks.map((b) => brickLegs(b).ride));
+  const longestRun = Math.max(0, ...runs.map(sessionMinutes));
+  const sport = raceSport(p.race_type);
+  const checkLong = (what: "ride" | "run", have: number, need: number) => {
+    if (late || need <= 0 || have >= need) return;
+    add(sev, `long_${what}`, have
+      ? `The longest ${what} is ${fmtH(have)}; this week needs a long ${what} of at least ${fmtH(need)}.`
+      : `Add a long ${what} (at least ${fmtH(need)}).`);
+  };
+  if (sport === "triathlon") {
+    const t = TRI_LONG[p.race_type as TriRaceType];
+    const needRide = Math.min(t.ride * scale, capFor(0.35, 45)), needRun = Math.min(t.run * scale, capFor(0.2, 30));
+    checkLong("ride", longestRide, needRide);
+    checkLong("run", longestRun, needRun);
+    const longRide = rides.find((x) => sessionMinutes(x) === longestRide && longestRide >= needRide);
+    const longRun = runs.find((x) => sessionMinutes(x) === longestRun && longestRun >= needRun);
+    if (longRide && longRun && longRide.date === longRun.date) add(sev, "same_day", `The long ride and long run are both on ${longRide.date}; split them over two days, or make it a brick.`);
+    if (phase !== "race_week" && phase !== "done") {
+      const need = (p.race_type === "70.3" || p.race_type === "ironman") && (hoursTarget || 0) >= 10 ? 3 : 2;
+      if (swims.length < need) add(phase === "taper" ? "warning" : sev, "swims", `${swims.length} swim${swims.length === 1 ? "" : "s"} this week; plan at least ${need}.`);
+    }
+    if ((phase === "build" || phase === "peak") && !recovery && !bricks.length) add("error", "brick", "Build and peak weeks need a brick (a ride straight into a run).");
+  } else if (sport === "run") {
+    checkLong("run", longestRun, Math.min(RUN_LONG[p.race_type as RunRaceType] * scale, capFor(0.3, 30)));
+  } else if (sport === "ride") {
+    const event = raceDistanceKm(p);
+    const need = Math.min(event ? Math.max(60, Math.min(240, (event / RIDE_KMH) * 60 * 0.6)) : 120, 240);
+    checkLong("ride", longestRide, Math.min(need * scale, capFor(0.4, 45)));
+  } else if (sport === "swim" && !late) {
+    const need = hoursTarget && hoursTarget < 5 ? 2 : 3;
+    if (swims.length < need) add(sev, "swims", `${swims.length} swim${swims.length === 1 ? "" : "s"} this week; plan at least ${need}.`);
+  }
+  if (phase === "base" && !recovery && (hoursTarget || 0) >= 6 && !sessions.some((x) => x.sport === "strength")) {
+    add("warning", "strength", "Base weeks should include a strength session (30-45 min) when there's time.");
+  }
+
+  // Load: hours near the target, and no more than about 10% over last week.
+  const planned = weekHours(plan) * 60;
+  if (hoursTarget) {
+    const t = hoursTarget * 60;
+    if (planned > t * 1.2) add(ctx.target_hours !== undefined || !lenient ? "error" : "warning", "hours_high", `${fmtH(planned)} planned is well over the ${fmtH(t)} target for this week.`);
+    else if (planned < t * 0.8 && (ctx.target_hours !== undefined || !lenient)) add("warning", "hours_low", `${fmtH(planned)} planned is well under the ${fmtH(t)} target for this week.`);
+  }
+  const prev = ctx.previous_hours;
+  if (prev && prev > 0 && !ctx.previous_recovery && planned > prev * 66 + 30) {
+    add("error", "ramp", `${fmtH(planned)} is more than 10% over last week's ${fmtH(prev * 60)}; build by about 10% a week.`);
+  }
+  return issues;
+}
+
+/** The coach hint sent back with plan check errors. */
+export const PLAN_FIX_HINT = "Not saved yet. Fix the errors and send the whole week again. Warnings are fine to keep if you have a reason.";
