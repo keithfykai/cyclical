@@ -286,6 +286,7 @@ export class CoachEngine {
   clearPlan(): void {
     if (!this.weeks.length) return;
     this.storePlan([]);
+    getService("account")?.planCleared?.();
     this.save();
     this.bump(); // the Today card and calendar update at once
   }

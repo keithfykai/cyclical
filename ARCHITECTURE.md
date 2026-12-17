@@ -222,6 +222,7 @@ The rebuild is served from the same origin, so existing users' data carries over
 - `theme`
 - `home`
 - `coach:v1`
+- `coach:planCleared` (a cleared training plan the account has not saved yet)
 - `preferShelter`
 - `showShelterLayer`
 - `ridePrefs`

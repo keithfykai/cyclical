@@ -467,6 +467,11 @@ export interface CoachService {
 export interface AccountService {
   /** Something synced changed locally: debounce and save it (app.js onUserDataChange()). */
   changed(kind: "coach" | "home"): void;
+  /**
+   * The athlete cleared their training plan. Remembered until the account has saved it, so a sync
+   * that was unfinished or failing at the time can't bring the plan back. Optional for test doubles.
+   */
+  planCleared?(): void;
   open(): void;
   /**
    * The signed-in user's Firebase ID token (null when signed out). Pass forceRefresh after a 401.

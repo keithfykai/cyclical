@@ -10,10 +10,14 @@
 //
 // First sign-in with nothing in the cloud: this browser's data is uploaded. After that the cloud
 // copy wins and is applied here. Signing out clears the synced data from this browser.
+// One exception: a training plan cleared here stays cleared, even if the account hadn't finished
+// (or had failed) syncing at the time. See planCleared().
 import type { User } from "firebase/auth";
 import * as L from "../../lib/index.ts";
 import { CFG } from "../../config.ts";
 import { getAppState, getService, setAppState } from "../../app/store.ts";
+import { STORAGE_KEYS, readJson, writeStorage } from "../../shared/storage.ts";
+import { todaySG } from "../coach/appContext.ts";
 import type { AccountService, CoachState, Place, ServiceName } from "../../app/types.ts";
 import { loadFirebase } from "../../services/firebase/firebase.ts";
 import type { FirebaseHandles } from "../../services/firebase/firebase.ts";
@@ -30,9 +34,16 @@ export interface SyncData {
   chat: { messages: CoachState["messages"]; view: CoachState["view"]; session: string };
 }
 
+/** A plan cleared here that the account hasn't saved yet. */
+interface PendingClear { uid: string; at: number }
+
 const errCode = (err: unknown): string | undefined =>
   err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : undefined;
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** A Firestore timestamp as Unix ms (0 when missing). */
+const millis = (t: unknown): number =>
+  t && typeof t === "object" && "toMillis" in t ? (t as { toMillis(): number }).toMillis() : 0;
 
 /** Wait (briefly) for a module's service to register: the account may load before it. */
 async function waitForService(name: ServiceName, timeoutMs = 5000): Promise<void> {
@@ -71,6 +82,10 @@ export class AccountEngine {
   private readonly emulators: boolean;
   private readonly telegramBot: string;
   private signingOut = false;
+  /** Firebase has said whether someone is signed in (it takes a moment after the page opens). */
+  private authKnown = false;
+  /** When the plan was cleared before `authKnown`: whose plan it was isn't known yet. */
+  private clearedBeforeAuth: number | null = null;
   private readonly dirty = new Set<"user" | "chat">();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private tgPoll: ReturnType<typeof setInterval> | undefined;
@@ -128,12 +143,15 @@ export class AccountEngine {
 
   private async onUser(u: User | null): Promise<void> {
     this.user = u;
+    this.authKnown = true;
+    if (u && this.clearedBeforeAuth != null) this.setPendingClear({ uid: u.uid, at: this.clearedBeforeAuth });
+    this.clearedBeforeAuth = null;
     this.ready = false;
     clearTimeout(this.timer);
     this.dirty.clear();
     this.telegram = null; this.tgLink = null; clearInterval(this.tgPoll);
     if (!u) {
-      if (this.signingOut) { this.clearData(); this.signingOut = false; }
+      if (this.signingOut) { this.clearData(); this.setPendingClear(null); this.signingOut = false; }
       this.lastSync = null; this.syncError = null;
       this.renderAll();
       return;
@@ -147,15 +165,21 @@ export class AccountEngine {
       if (!us.exists() && !cs.exists()) {
         await this.write(["user", "chat"]); // first sign-in: keep what this browser already has
       } else {
-        const d = (us.exists() ? us.data() : {}) as { profile?: CoachState["profile"]; plan?: CoachState["plan"]; home?: { p?: unknown; label?: string } | null; telegram?: TelegramLink };
+        const d = (us.exists() ? us.data() : {}) as { profile?: CoachState["profile"]; plan?: CoachState["plan"]; home?: { p?: unknown; label?: string } | null; telegram?: TelegramLink; updatedAt?: unknown };
         this.telegram = d.telegram || null;
         const chat = cs.exists() ? L.parseChatDoc((cs.data() as { data: string }).data) : { messages: [], view: [], session: "" };
         await waitForService("conditions", 2000);
-        this.applyData({ profile: d.profile, plan: d.plan, home: d.home, chat });
+        // Read after the waits above, so a clear made meanwhile counts too.
+        const cleared = this.pendingClear();
+        const dropPlan = !!cleared && L.planWeeks(d.plan).length > 0 && cleared.at > millis(d.updatedAt);
+        if (cleared && !dropPlan) this.setPendingClear(null); // already gone, or the account has a newer plan
+        this.applyData({ profile: d.profile, plan: dropPlan ? L.composePlan([], d.plan?.season, todaySG()) : d.plan, home: d.home, chat });
+        if (dropPlan) this.dirty.add("user");
       }
       this.ready = true;
       this.lastSync = new Date();
       this.syncError = null;
+      await this.flush(); // only writes when a cleared plan has to be removed from the account
     } catch (err) {
       this.syncError = errCode(err) === "permission-denied" ? "The database refused access." : errMessage(err);
     }
@@ -183,10 +207,13 @@ export class AccountEngine {
   private async write(kinds: ("user" | "chat")[]): Promise<void> {
     const { F } = this.fb as FirebaseHandles;
     const d = this.getData();
+    const cleared = this.pendingClear();
     const jobs: Promise<void>[] = [];
     if (kinds.includes("user")) jobs.push(F.setDoc(this.userRef(), { ...L.userDocData({ profile: d.profile, plan: d.plan, home: d.home }), updatedAt: F.serverTimestamp() }, { mergeFields: [...L.USER_DOC_FIELDS] }));
     if (kinds.includes("chat")) jobs.push(F.setDoc(this.chatRef(), { data: L.chatDocData(d.chat as { messages: { role?: string }[]; view: unknown[]; session: string }), updatedAt: F.serverTimestamp() }));
     await Promise.all(jobs);
+    // The account now has what was here, unless the plan was cleared again during the write.
+    if (cleared && kinds.includes("user") && this.pendingClear()?.at === cleared.at) this.setPendingClear(null);
   }
 
   async flush(): Promise<void> {
@@ -213,6 +240,20 @@ export class AccountEngine {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => { void this.flush(); }, DEBOUNCE_MS);
     this.bump();
+  }
+
+  // ---------- A cleared training plan ----------
+  planCleared(): void {
+    if (this.user) this.setPendingClear({ uid: this.user.uid, at: Date.now() });
+    else if (!this.authKnown) this.clearedBeforeAuth = Date.now();
+  }
+  /** The signed-in user's unsaved clear. Another account's is ignored. */
+  private pendingClear(): PendingClear | null {
+    const c = readJson<PendingClear>(STORAGE_KEYS.planCleared);
+    return c && typeof c.at === "number" && this.user && c.uid === this.user.uid ? c : null;
+  }
+  private setPendingClear(c: PendingClear | null): void {
+    writeStorage(STORAGE_KEYS.planCleared, c ? JSON.stringify(c) : null);
   }
 
   // ---------- Actions ----------
@@ -381,6 +422,7 @@ export class AccountEngine {
   service(): AccountService {
     return {
       changed: (kind) => this.changed(kind),
+      planCleared: () => this.planCleared(),
       open: () => this.openDialog(),
       getIdToken: (forceRefresh) => this.getIdToken(forceRefresh),
     };
