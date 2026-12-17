@@ -142,3 +142,21 @@ describe("a cleared plan and the account", () => {
     expect(c.writes).toBe(0);
   });
 });
+
+describe("refreshing from the account", () => {
+  it("brings in another device's plan, but keeps changes made here", async () => {
+    const c = cloud({ plan: week("Old"), updatedAt: at(1) });
+    const p = page(c);
+    expect(await p.account.refresh()).toBe(false); // not signed in yet
+    await p.signIn("u1");
+    c.docs["users/u1"] = { plan: week("From my phone"), updatedAt: at(2) };
+    expect(await p.account.refresh()).toBe(true);
+    expect(p.coach.currentPlan?.title).toBe("From my phone");
+    p.coach.setDone(0, true); // unsaved here: goes up instead of being overwritten
+    expect(await p.account.refresh()).toBe(true);
+    expect(p.coach.currentPlan?.sessions[0].done).toBe(true);
+    expect((planOf(c)?.sessions[0] as { done?: boolean }).done).toBe(true);
+    c.offline = true;
+    expect(await p.account.refresh()).toBe(false);
+  });
+});

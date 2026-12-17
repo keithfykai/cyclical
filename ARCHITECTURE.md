@@ -223,6 +223,8 @@ The rebuild is served from the same origin, so existing users' data carries over
 - `home`
 - `coach:v1`
 - `coach:planCleared` (a cleared training plan the account has not saved yet)
+- `coach:workoutsHandled` (Garmin workouts the plan was already adapted to)
+- `coach:autoAdapted` (the last automatic plan change, for its note and Undo)
 - `preferShelter`
 - `showShelterLayer`
 - `ridePrefs`

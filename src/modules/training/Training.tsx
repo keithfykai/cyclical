@@ -4,13 +4,13 @@
 // Owns slots training.panel and activities.feed (the app's default view). Garmin is a signed-in
 // feature: the key lives in the account dialog's profile section. Writes store.garmin. Registers the "training" service and a coach
 // context provider.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { getAppState, registerService, useAppState } from "../../app/store.ts";
 import type { DailyWellness, Readiness } from "../../app/types.ts";
 import { InSlot } from "../../app/slots.tsx";
 import { Card } from "../../shared/Card.tsx";
 import { openView } from "../../app/views.ts";
-import { trainingPhase } from "../../lib/coach.ts";
+import { allPlanSessions, trainingPhase } from "../../lib/coach.ts";
 import type { TrainingActivity } from "../../services/garmin/types.ts";
 import { registerCoachContextProvider } from "../coach/coachContext.ts";
 import {
@@ -22,6 +22,10 @@ import { TrendLine, StackedBars } from "./Charts.tsx";
 import { buildCoachSummary } from "./coachSummary.ts";
 import { coachProfileAndPlan, todaySg } from "./coachData.ts";
 import { ActivitiesFeed, GarminPrompt } from "./ActivitiesFeed.tsx";
+import { activitiesByDate, isSessionDone } from "../home/calendar.ts";
+import { getCoachEngine } from "../coach/coachEngine.ts";
+import { autoAdapt } from "./autoAdapt.ts";
+import { actualHours, buildWorkoutLog, markHandled, workoutLogText, workoutsToAdapt } from "./workoutLog.ts";
 import { getTrainingData, isStale, setGarminAccount, syncGarmin } from "./garminSync.ts";
 import { useReadinessSuggestion, useTrainingData } from "./hooks.ts";
 import { generateInsights } from "./insights.ts";
@@ -46,24 +50,64 @@ function currentSummary() {
   return buildCoachSummary({ activities: getTrainingData().activities, wellness: g.wellness, readiness: g.readiness });
 }
 
+/** Adapts the plan after a sync, once the account, the coach and the athlete are all free. */
+function useAutoAdapt(): void {
+  const engine = getCoachEngine();
+  const version = useSyncExternalStore(engine.subscribe, engine.getVersion, engine.getVersion);
+  const { activities } = useTrainingData();
+  const syncing = useAppState((s) => s.garmin.syncing);
+  const lastSync = useAppState((s) => s.garmin.lastSync);
+  const ready = useAppState((s) => s.accountReady);
+  const coachOpen = useAppState((s) => s.coachOpen);
+  useEffect(() => {
+    const t = setTimeout(() => { void autoAdapt(); }, 1500);
+    return () => clearTimeout(t);
+  }, [version, activities, syncing, lastSync, ready, coachOpen]);
+}
+
+/** Every synced workout against the coach's plan, or null when Garmin isn't connected. */
+function currentLog() {
+  if (!getAppState().garmin.connected) return null;
+  const sessions = allPlanSessions(coachProfileAndPlan().plan);
+  return { sessions, log: buildWorkoutLog(getTrainingData().activities, sessions, todaySg()) };
+}
+
 export function Training() {
   // Restore, auto-sync when stale (and when the tab comes back), and register with the coach.
   // Garmin follows the signed-in account (and is off when signed out).
   const uid = useAppState((s) => s.user?.uid ?? null);
   useEffect(() => { setGarminAccount(uid); }, [uid]);
+  useAutoAdapt();
 
   useEffect(() => {
     const onVis = () => { if (document.visibilityState === "visible" && getAppState().garmin.connected && isStale()) void syncGarmin(); };
     document.addEventListener("visibilitychange", onVis);
+    const timer = setInterval(onVis, 5 * 60_000); // an open page picks up new workouts too
     const offService = registerService("training", {
       coachSummary: () => {
         const s = currentSummary();
         return s ? { ...s } : null;
       },
       sync: () => syncGarmin(),
+      actual: () => {
+        if (!getAppState().garmin.connected) return null;
+        const { activities } = getTrainingData();
+        const byDate = activitiesByDate(activities);
+        return { isDone: (s) => isSessionDone(s, byDate.get(s.date)), hours: (from, to) => actualHours(activities, from, to) };
+      },
+      planAdapted: () => {
+        const c = currentLog();
+        const ids = c ? workoutsToAdapt(c.log, c.sessions, todaySg()).map((e) => e.id) : [];
+        markHandled(ids);
+        return ids;
+      },
     });
-    const offContext = registerCoachContextProvider(() => currentSummary()?.text ?? "");
-    return () => { document.removeEventListener("visibilitychange", onVis); offService(); offContext(); };
+    const offContext = registerCoachContextProvider(() => {
+      const c = currentLog();
+      // The log goes first: the end is what's trimmed when the context is too long.
+      return [c ? workoutLogText(c.log) : "", currentSummary()?.text ?? ""].filter(Boolean).join("\n\n");
+    });
+    return () => { document.removeEventListener("visibilitychange", onVis); clearInterval(timer); offService(); offContext(); };
   }, []);
 
   const connected = useAppState((s) => s.garmin.connected);

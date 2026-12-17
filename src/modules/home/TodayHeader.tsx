@@ -12,6 +12,9 @@ import { getCoachEngine } from "../coach/coachEngine.ts";
 import { forecast2h, nearestArea, shortForecast, wx24Record } from "../conditions/derive.ts";
 import { coachProfileAndPlan } from "../training/coachData.ts";
 import { useReadinessSuggestion, useTrainingData } from "../training/hooks.ts";
+import { adaptMessage, workoutText } from "../training/workoutLog.ts";
+import { autoAdaptVersion, currentNotice, dismissNotice, failedWorkouts, isAdapting, settle, subscribeAutoAdapt, undoAdapt } from "../training/autoAdapt.ts";
+import { dayLabel } from "./calendar.ts";
 import { bestWindow, sessionAction, sessionDone, sgDate, todaySession } from "./health.ts";
 import type { PoolAction, RouteAction } from "./health.ts";
 import "./home.css";
@@ -69,6 +72,7 @@ export function TodayHeader() {
           )}
         </div>
       </div>
+      {connected && plan && <OwnWorkouts />}
       <ConditionsStrip />
     </Card>
   );
@@ -132,6 +136,49 @@ function SessionBlock({ session, done, fallback }: { session: PlanSession; done:
         </span>
       )}
       {!done && action && <RouteButton action={action} />}
+    </div>
+  );
+}
+
+/**
+ * Training outside the plan. The coach adapts to it by itself after a sync (training/autoAdapt.ts):
+ * this shows what changed, with Undo, or the buttons to do it by hand if that failed.
+ */
+function OwnWorkouts() {
+  useSyncExternalStore(subscribeAutoAdapt, autoAdaptVersion, autoAdaptVersion);
+  const engine = getCoachEngine();
+  if (isAdapting() && engine.busy) {
+    return <div className="hm-own" role="status"><b>Adapting your plan…</b><span className="hint">The coach is looking at your latest workout.</span></div>;
+  }
+  const list = failedWorkouts();
+  if (list.length) {
+    return (
+      <div className="hm-own" role="region" aria-label="Training outside your plan">
+        <b>You trained outside your plan</b>
+        <ul>{list.map((e) => <li key={e.id}>{dayLabel(e.date)}: {workoutText(e)}</li>)}</ul>
+        <span className="hint">The coach couldn’t adapt your plan automatically.</span>
+        <div className="hm-own-acts">
+          <button type="button" className="primary small-btn" disabled={!!engine.busy} onClick={() => { engine.setOpen(true); engine.ask(adaptMessage(list)); settle(list); }}>Adapt my plan</button>
+          <button type="button" className="secondary small-btn" onClick={() => settle(list)}>Keep my plan</button>
+        </div>
+      </div>
+    );
+  }
+  const n = currentNotice(engine);
+  if (!n) return null;
+  const name = (x: PlanSession[], d: string) => x.filter((y) => y.date === d).map((y) => [y.title, y.distance_km ? `${y.distance_km} km` : ""].filter(Boolean).join(" ")).join(" + ") || "nothing";
+  return (
+    <div className="hm-own" role="region" aria-label="Your plan was checked after a workout">
+      <b>{n.dates.length ? "Your plan was adapted" : "Your plan still fits"}</b>
+      <span className="hint">After {n.workouts.map((w) => `${w.text} (${dayLabel(w.date)})`).join("; ")}</span>
+      {n.dates.length ? (
+        <ul>{n.dates.map((d) => <li key={d}>{dayLabel(d)}: <s>{name(n.before, d)}</s> → <b>{name(n.after, d)}</b></li>)}</ul>
+      ) : null}
+      {n.reply ? <span className="hm-own-why">{n.reply.replace(/\*\*/g, "")}</span> : null}
+      <div className="hm-own-acts">
+        <button type="button" className="primary small-btn" onClick={dismissNotice}>OK</button>
+        {n.dates.length ? <button type="button" className="secondary small-btn" disabled={!!engine.busy} onClick={() => undoAdapt(engine)}>Undo</button> : null}
+      </div>
     </div>
   );
 }

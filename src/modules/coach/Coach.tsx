@@ -128,6 +128,7 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
                 </div>
               );
             }
+            case "auto": return <div className="coach-msg live-note" key={i}>⌚ {v.text}</div>;
             case "live": return <div className="coach-msg live-note" key={i}>📍 {v.text}</div>;
             case "plan-update": return <PlanUpdateCard key={i} v={v} onSeePlan={() => engine.setTab("profile")} />;
             // coachText escapes the text before adding its own markup.

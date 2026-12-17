@@ -65,3 +65,13 @@ button.secondary.hm-act { margin-top: 4px; display: inline-flex; gap: 8px; align
 .hm-empty { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .hm-card .hm-chart { margin-top: auto; }
 .hm-mini { display: block; }
+
+/* Training outside the plan (Today card) */
+.hm-own { display: grid; gap: 4px; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--brand); border-radius: 10px; background: var(--brand-soft); }
+.hm-own b { font-size: 14.5px; }
+.hm-own ul { margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.hm-own-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.hm-own-acts button { align-self: auto; padding: 6px 13px; }
+.hm-own li b { font-size: inherit; }
+.hm-own s { color: var(--muted); }
+.hm-own-why { font-size: 13.5px; line-height: 1.45; }

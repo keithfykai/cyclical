@@ -232,6 +232,25 @@ export class AccountEngine {
     this.bump();
   }
 
+  /** Bring in what another device saved since this page synced. Unsaved local changes go up first. */
+  async refresh(): Promise<boolean> {
+    const u = this.user;
+    if (!u || !this.ready) return false;
+    if (this.dirty.size) { await this.flush(); return !this.syncError; }
+    const F = (this.fb as FirebaseHandles).F;
+    try {
+      const [us, cs] = await Promise.all([F.getDoc(this.userRef()), F.getDoc(this.chatRef())]);
+      if (this.user !== u) return false;
+      if (this.dirty.size || !us.exists()) return true; // something changed here meanwhile: keep it
+      const d = us.data() as { profile?: CoachState["profile"]; plan?: CoachState["plan"]; home?: { p?: unknown; label?: string } | null };
+      const chat = cs.exists() ? L.parseChatDoc((cs.data() as { data: string }).data) : { messages: [], view: [], session: "" };
+      this.applyData({ profile: d.profile, plan: d.plan, home: d.home, chat });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Called when synced data changes locally: "coach" or "home". */
   changed(kind: "coach" | "home"): void {
     if (!this.user || !this.ready) return;
@@ -423,6 +442,7 @@ export class AccountEngine {
     return {
       changed: (kind) => this.changed(kind),
       planCleared: () => this.planCleared(),
+      refresh: () => this.refresh(),
       open: () => this.openDialog(),
       getIdToken: (forceRefresh) => this.getIdToken(forceRefresh),
     };

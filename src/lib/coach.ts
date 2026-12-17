@@ -207,12 +207,22 @@ export interface WeekPlan {
 export interface Plan extends WeekPlan {
   season?: Season;
   weeks?: WeekPlan[];
+  /** Ids of synced workouts this plan already takes into account, so no device adapts to one twice. */
+  adapted?: string[];
 }
 
 /** How much of a plan is done: { done, total } over sessions that aren't rest days. */
 export function planProgress(plan: { sessions?: readonly PlanSession[] } | null | undefined): { done: number; total: number } {
   const work = ((plan && plan.sessions) || []).filter((x) => x.sport !== "rest");
   return { done: work.filter((x) => x.done).length, total: work.length };
+}
+
+/** What the athlete really did, from synced workouts (the training module provides it). */
+export interface ActualTraining {
+  /** A workout of the planned sport was recorded that day. */
+  isDone(s: PlanSession): boolean;
+  /** Hours trained between two dates, inclusive. */
+  hours(from: string, to: string): number;
 }
 
 export type SessionStatus = "done" | "not done" | "today" | "upcoming";
@@ -236,9 +246,11 @@ export interface CoachContext {
 /**
  * What the coach is told at the start of every request: the saved profile, the race countdown,
  * the current week with which sessions are done (past, unticked sessions count as not done), the
- * season plan's targets for this and next week, and a short history of recent weeks.
+ * season plan's targets for this and next week, and a short history of recent weeks. With
+ * `actual`, sessions done on the watch count as done without a tick, and recent weeks add the
+ * hours really trained.
  */
-export function coachContext(profile: Profile | null | undefined, plan: Partial<Plan> | null | undefined, today: string): CoachContext {
+export function coachContext(profile: Profile | null | undefined, plan: Partial<Plan> | null | undefined, today: string, actual?: ActualTraining | null): CoachContext {
   const p = profile && Object.keys(profile).length ? profile : null;
   const ctx: CoachContext = { today, profile: p };
   const ph = p && trainingPhase(p.race_date, today);
@@ -251,7 +263,7 @@ export function coachContext(profile: Profile | null | undefined, plan: Partial<
       title: cur.title,
       focus: cur.focus || "",
       sessions: cur.sessions.map((x) => {
-        const status: SessionStatus = x.done ? "done" : x.date < today ? "not done" : x.date === today ? "today" : "upcoming";
+        const status: SessionStatus = x.done || (actual && x.date <= today && actual.isDone(x)) ? "done" : x.date < today ? "not done" : x.date === today ? "today" : "upcoming";
         const keep: Record<string, unknown> = { date: x.date, sport: x.sport, title: x.title, status };
         for (const k of ["distance_km", "ride_km", "run_km", "swim_m", "elevation_m", "duration_min", "intensity"] as const) if (x[k] !== undefined) keep[k] = x[k];
         return keep as NonNullable<CoachContext["current_plan"]>["sessions"][number];
@@ -260,7 +272,7 @@ export function coachContext(profile: Profile | null | undefined, plan: Partial<
   }
   const season = plan && plan.season;
   if (season && Array.isArray(season.phases) && season.phases.length) ctx.season = seasonSummary(season, today);
-  if (i > 0) ctx.recent_weeks = weeks.slice(Math.max(0, i - 6), i).map((w) => weekSummary(w, today));
+  if (i > 0) ctx.recent_weeks = weeks.slice(Math.max(0, i - 6), i).map((w) => weekSummary(w, today, actual));
   const later = i >= 0 ? weeks.slice(i + 1) : [];
   if (later.length) ctx.upcoming_weeks = later.slice(0, 8).map((w) => ({ week_start: weekRange(w)[0], title: w.title, planned_h: round1(weekHours(w)) }));
   return ctx;
@@ -379,6 +391,24 @@ export function mergePlanSessions(plan: Plan | null | undefined, updates: unknow
   }
   sessions.sort((a, b) => a.date.localeCompare(b.date));
   return { plan: { ...(plan || { title: "Your training week", focus: "" }), sessions }, changes, warnings };
+}
+
+const EASY_WORDS = /easy|recovery|long|aerobic|endurance|zone ?[12]\b/i;
+const HARD_WORDS = /hard|tempo|threshold|interval|vo2|race|sweet/i;
+
+/**
+ * Whether an update is really the same training: same sport, title and amounts, and not a switch
+ * between easy and hard. Rewording, or leaving an amount out, doesn't count as a change.
+ */
+export function sameTraining(a: PlanSession, b: PlanSession): boolean {
+  if (a.sport !== b.sport) return false;
+  if (a.sport === "rest") return true;
+  if (a.title.trim().toLowerCase() !== b.title.trim().toLowerCase()) return false;
+  for (const k of ["distance_km", "ride_km", "run_km", "swim_m", "elevation_m", "duration_min"] as const) {
+    if (a[k] !== undefined && b[k] !== undefined && a[k] !== b[k]) return false;
+  }
+  const x = a.intensity || "", y = b.intensity || "";
+  return !((EASY_WORDS.test(x) && HARD_WORDS.test(y)) || (HARD_WORDS.test(x) && EASY_WORDS.test(y)));
 }
 
 /** Tick or untick the session on a date. Returns the new plan, or null when no session is on it. */
@@ -696,12 +726,14 @@ export interface WeekSummary {
   done_h: number;
   sessions: number;
   done: number;
+  /** Hours really trained in the week, the athlete's own workouts included (with Garmin). */
+  actual_h?: number;
 }
 
 /** Planned vs done for one stored week (rest days don't count as sessions). */
-export function weekSummary(w: WeekPlan, _today?: string): WeekSummary {
+export function weekSummary(w: WeekPlan, _today?: string, actual?: ActualTraining | null): WeekSummary {
   const work = w.sessions.filter((x) => x.sport !== "rest");
-  const done = work.filter((x) => x.done);
+  const done = work.filter((x) => x.done || (actual && actual.isDone(x)));
   return {
     week_start: weekRange(w)[0],
     title: w.title,
@@ -709,6 +741,7 @@ export function weekSummary(w: WeekPlan, _today?: string): WeekSummary {
     done_h: round1(weekHours({ sessions: done })),
     sessions: work.length,
     done: done.length,
+    ...(actual ? { actual_h: actual.hours(...weekRange(w)) } : {}),
   };
 }
 

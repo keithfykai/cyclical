@@ -4,7 +4,7 @@
 import type { Map as MapboxMap } from "mapbox-gl";
 import type {
   BailOut, BusStops, ChatMessage, Coord, Hazard, LightningReading, LiveStatusForModel, LngLat, Plan,
-  PointGrid, Profile, RainNearResult, RainStation, RainValue, Sample, SegmentIndex, StopPoint,
+  ActualTraining, PointGrid, Profile, RainNearResult, RainStation, RainValue, Sample, SegmentIndex, StopPoint,
 } from "../lib/index.ts";
 import type { Theme } from "../theme/theme.ts";
 
@@ -472,6 +472,11 @@ export interface AccountService {
    * that was unfinished or failing at the time can't bring the plan back. Optional for test doubles.
    */
   planCleared?(): void;
+  /**
+   * Re-read the account's copy before changing the plan without being asked, in case another device
+   * got there first. False when that isn't possible now.
+   */
+  refresh?(): Promise<boolean>;
   open(): void;
   /**
    * The signed-in user's Firebase ID token (null when signed out). Pass forceRefresh after a 401.
@@ -485,6 +490,10 @@ export interface TrainingService {
   /** A short, coordinate-free summary for the coach's context: readiness and recent load. */
   coachSummary(): Record<string, unknown> | null;
   sync(): Promise<void>;
+  /** What was really done, from synced workouts. Null when Garmin isn't connected. */
+  actual?(): ActualTraining | null;
+  /** The coach has just written or changed the plan knowing these workouts: don't adapt to them again. Returns their ids. */
+  planAdapted?(): string[];
 }
 
 export interface Services {

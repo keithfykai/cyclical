@@ -10,6 +10,10 @@ export const STORAGE_KEYS = {
   coach: "coach:v1",
   /** JSON { uid, at }: the training plan was cleared here and the account hasn't confirmed it yet. */
   planCleared: "coach:planCleared",
+  /** JSON string[]: Garmin workout ids the plan was already adapted to (or the athlete dismissed). */
+  workoutsHandled: "coach:workoutsHandled",
+  /** JSON AdaptNotice: the last automatic plan change, for the Today card's note and Undo. */
+  autoAdapted: "coach:autoAdapted",
   /** "1" | "0": run mode prefers sheltered walkways (app.js SHELTER_PREF). */
   preferShelter: "preferShelter",
   /** "1" | "0": the sheltered walkway map layer (app.js SHELTER_LAYER_PREF). */

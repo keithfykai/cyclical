@@ -6,7 +6,7 @@
 // across awaits and the coach service (used by the account and live modules) reads and replaces it
 // synchronously. React components re-render from `version` (useCoachEngine in Coach.tsx).
 import * as L from "../../lib/index.ts";
-import type { ChatMessage, Hazard, LiveStatusForModel, Plan, PlanChange, PlanCheckContext, PlanIssue, Profile, Season, WeekPlan } from "../../lib/index.ts";
+import type { ChatMessage, Hazard, LiveStatusForModel, Plan, PlanChange, PlanCheckContext, PlanIssue, PlanSession, Profile, Season, WeekPlan } from "../../lib/index.ts";
 import { CFG } from "../../config.ts";
 import { getService, setAppState } from "../../app/store.ts";
 import type { CoachService, CoachState } from "../../app/types.ts";
@@ -23,6 +23,8 @@ import { KEEP_MESSAGES, KEEP_VIEW, MAX_FILE_BYTES, MAX_PHOTOS, MAX_ROUNDS, TOOL_
 export type ViewItem =
   | { type: "user"; text: string; thumbs?: string[] }
   | { type: "live"; text: string }
+  /** An automatic check the app sent, e.g. after a synced workout. */
+  | { type: "auto"; text: string }
   | { type: "coach"; text: string }
   | { type: "error"; text: string }
   | { type: "plan"; plan: Plan }
@@ -66,6 +68,9 @@ interface ToolCall { id: string; function: { name: string; arguments?: string } 
 export const MAX_PLAN_REJECTS = 2;
 const RECOVERY_TITLE = /recovery|deload|easy week|lighter week/i;
 const issueText = (list: readonly PlanIssue[]) => list.map((x) => x.message);
+
+/** "Friday": the model gets weekdays wrong when it works them out from a date. */
+const weekday = (iso: string): string => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
 
 const newSession = (): string => crypto.randomUUID();
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -139,6 +144,8 @@ export class CoachEngine {
   private racesAt = 0;
   /** Plans the checks sent back this turn (reset when a plan is saved or a new message is sent). */
   private planRejects = 0;
+  /** An automatic check is running: no one asked for it, so it may only make real changes. */
+  private autoRun = false;
   private racesDay = "";
   /** When the Worker last rebuilt the race list (ISO time), from the last load. */
   racesUpdated = "";
@@ -256,11 +263,40 @@ export class CoachEngine {
   get season(): Season | null { return (this.s.plan && this.s.plan.season) || null; }
   /** The saved plan with today's week at the top level (what My profile, Today and the calendar show). */
   get currentPlan(): Plan | null {
-    return this.s.plan ? L.composePlan(this.weeks, this.season, todaySG()) : null;
+    return this.s.plan ? this.withAdapted(L.composePlan(this.weeks, this.season, todaySG())) : null;
   }
   /** Store weeks (and the season) as the saved plan. */
   private storePlan(weeks: WeekPlan[], season: Season | null = this.season): void {
-    this.s.plan = L.composePlan(weeks, season, todaySG());
+    this.s.plan = this.withAdapted(L.composePlan(weeks, season, todaySG()));
+  }
+  private withAdapted(plan: Plan | null): Plan | null {
+    const ids = this.s.plan?.adapted;
+    return plan && ids && ids.length ? { ...plan, adapted: ids } : plan;
+  }
+  /** The plan now takes these synced workouts into account (saved with it, for other devices). */
+  markAdapted(ids: readonly string[], save = true): void {
+    if (!this.s.plan || !ids.length) return;
+    this.s.plan = { ...this.s.plan, adapted: [...new Set([...(this.s.plan.adapted || []), ...ids])].slice(-30) };
+    if (save) { this.save(); this.bump(); }
+  }
+  /** Undo a change: put `sessions` back on `dates`, leaving every other day alone. */
+  restoreSessions(dates: readonly string[], sessions: readonly PlanSession[]): void {
+    const weeks = this.weeks;
+    if (!weeks.length) return;
+    const homes = dates.map((d) => {
+      const i = weeks.findIndex((w) => { const [a, b] = L.weekRange(w); return a <= d && d <= b; });
+      return i < 0 ? L.currentWeekIndex(weeks, todaySG()) : i;
+    });
+    const next = weeks.map((w, i) => {
+      const mine = dates.filter((_, k) => homes[k] === i);
+      if (!mine.length) return w;
+      const list = [...w.sessions.filter((x) => !mine.includes(x.date)), ...sessions.filter((x) => mine.includes(x.date))];
+      const { issues: _old, ...rest } = w;
+      return { ...rest, sessions: list.sort((a, b) => a.date.localeCompare(b.date)) };
+    });
+    this.storePlan(next);
+    this.save();
+    this.bump();
   }
   /** Tick a session of the current week (My profile's plan card). */
   setDone(index: number, done: boolean): void {
@@ -347,7 +383,7 @@ export class CoachEngine {
   private async callCoach(): Promise<ChatMessage & { tool_calls?: ToolCall[] }> {
     // The saved profile and plan go with every request, so even a new chat starts with context.
     // Registered providers (e.g. Garmin training data) are appended as `context.training`.
-    const context = await buildCoachContext(L.coachContext(this.s.profile, this.s.plan, todaySG()));
+    const context = await buildCoachContext(L.coachContext(this.s.profile, this.s.plan, todaySG(), getService("training")?.actual?.()));
     const r = await fetch(this.url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -361,19 +397,22 @@ export class CoachEngine {
 
   /**
    * Send a message and run the agent loop. With `alert`, the message comes from the app (a live
-   * ride alert): it's shown as a short note instead of a user bubble and never carries photos.
+   * ride alert, or with kind "auto" a check after a synced workout): it's shown as a short note
+   * instead of a user bubble and never carries photos. Resolves false when it wasn't answered.
    */
-  async send(text: string, alert: string | null = null): Promise<void> {
+  async send(text: string, alert: string | null = null, kind: "live" | "auto" = "live"): Promise<boolean> {
     const s = this.s;
     if (!this.url) {
-      if (alert) return; // no coach on this site: the live panel's own proposal stands
+      if (alert) return false; // no coach on this site: the live panel's own proposal stands
       s.view.push({ type: "user", text }, { type: "error", text: "The AI Coach isn't connected on this site yet: config.js has no COACH_URL." });
       this.save(); this.render();
-      return;
+      return false;
     }
     // Older photos become short notes; only this message's photos are sent in full.
     s.messages = L.stripImages(s.messages);
     this.planRejects = 0;
+    this.autoRun = !!alert && kind === "auto";
+    let ok = true;
     const snapshot = s.messages.length;
     const sending = alert ? [] : this.photos;
     if (!alert) { this.photos = []; }
@@ -384,7 +423,7 @@ export class CoachEngine {
         ? [{ type: "text", text: words }, ...sending.map((p) => ({ type: "image_url" as const, image_url: { url: p.full } }))]
         : words,
     });
-    s.view.push(alert ? { type: "live", text: alert } : { type: "user", text: words, ...(sending.length ? { thumbs: sending.map((p) => p.thumb) } : {}) });
+    s.view.push(alert ? { type: kind, text: alert } : { type: "user", text: words, ...(sending.length ? { thumbs: sending.map((p) => p.thumb) } : {}) });
     this.setBusy("Thinking…");
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -393,7 +432,7 @@ export class CoachEngine {
         const content = typeof msg.content === "string" ? msg.content : "";
         if (content.trim() && !(msg.tool_calls && msg.tool_calls.length)) {
           s.view.push({ type: "coach", text: content });
-          if (alert) getService("live")?.note(firstSentences(content, 320)); // the rider sees it on the map panel
+          if (alert && kind === "live") getService("live")?.note(firstSentences(content, 320)); // the rider sees it on the map panel
         }
         const calls = msg.tool_calls || [];
         if (!calls.length) break;
@@ -410,7 +449,10 @@ export class CoachEngine {
       }
     } catch (err) {
       s.messages.length = snapshot; // drop the half-finished turn so the conversation stays valid
-      if (alert) {
+      ok = false;
+      if (alert && kind === "auto") {
+        s.view.push({ type: "error", text: `${errMessage(err)} The coach couldn't check this workout.` });
+      } else if (alert) {
         s.view.push({ type: "error", text: `${errMessage(err)} The coach couldn't look at this alert; the app's own proposal stands.` });
       } else {
         s.view.push({ type: "error", text: `${errMessage(err)} Your message wasn't answered; try again.` });
@@ -420,9 +462,11 @@ export class CoachEngine {
     }
     s.messages = L.stripImages(s.messages); // keep stored history small
     this.busy = false;
+    this.autoRun = false;
     this.save();
     this.render();
     if (this.pendingAlert) { const a = this.pendingAlert; this.pendingAlert = null; void this.send(a.text, a.short); }
+    return ok;
   }
 
   // ---------- Live ride alerts ----------
@@ -485,6 +529,7 @@ export class CoachEngine {
         if (issues.length) plan.issues = issueText(issues); else delete plan.issues;
         this.storePlan(weeks);
         const cur = this.currentPlan;
+        this.markAdapted(getService("training")?.planAdapted?.() ?? [], false);
         s.view.push({ type: "plan", plan });
         this.save();
         this.render();
@@ -499,6 +544,11 @@ export class CoachEngine {
         if (!weeks.length) return { ok: false, error: "There's no saved plan yet. Write one with save_week_plan." };
         const { plan: clean, warnings } = L.normalizePlan({ sessions: args.sessions });
         if (!clean.sessions.length) return { ok: false, error: "No valid sessions to change. Each needs a date (YYYY-MM-DD) and a sport.", warnings };
+        if (this.autoRun) {
+          const planned = weeks.flatMap((w) => w.sessions);
+          clean.sessions = clean.sessions.filter((u) => u.date >= todaySG() && !planned.some((x) => x.date === u.date && L.sameTraining(x, u)));
+          if (!clean.sessions.length) return { ok: true, saved: false, changes: [], note: "Nothing changed: those sessions are already in the plan." };
+        }
         // Each change goes to the stored week holding its date (else the current week).
         const cur = L.currentWeekIndex(weeks, todaySG());
         const groups = new Map<number, unknown[]>();
@@ -534,11 +584,12 @@ export class CoachEngine {
           if (own.length) next[i].issues = issueText(own); else delete next[i].issues;
         }
         this.storePlan(next);
+        this.markAdapted(getService("training")?.planAdapted?.() ?? [], false);
         changes.sort((a, b) => a.date.localeCompare(b.date));
         s.view.push({ type: "plan-update", reason: String(args.reason || "").slice(0, 200), changes });
         this.save();
         this.render();
-        return { ok: true, saved: true, shown_to_athlete: true, changes, warnings, issues };
+        return { ok: true, saved: true, shown_to_athlete: true, changes: changes.map((c) => ({ day: weekday(c.date), ...c })), warnings, issues };
       }
       case "set_session_done": {
         const date = String(args.date ?? "");
@@ -593,7 +644,10 @@ export class CoachEngine {
     if (!ctx.recovery && RECOVERY_TITLE.test(week.title)) ctx.recovery = true;
     const prev = L.previousWeekLoad(weeks.filter((w) => w !== week), first);
     if (prev) {
-      ctx.previous_hours = prev.hours;
+      // Extra training the athlete did on their own is real load to build from. It only ever raises
+      // the base (by up to 30%): a missed week is the coach's call, not a reason to reject the plan.
+      const did = getService("training")?.actual?.()?.hours(L.addDaysIso(first, -7), L.addDaysIso(first, -1)) ?? 0;
+      ctx.previous_hours = Math.max(prev.hours, Math.min(did, prev.hours * 1.3));
       const before = weeks.find((w) => { const [a, b] = L.weekRange(w); return a < first && b >= L.addDaysIso(first, -7) && w !== week; });
       if (L.seasonWeek(season, L.addDaysIso(first, -7))?.recovery || (before && RECOVERY_TITLE.test(before.title))) ctx.previous_recovery = true;
     }
@@ -625,6 +679,7 @@ export class CoachEngine {
   reset(): void {
     this.s = { messages: [], view: [], profile: null, plan: null, session: newSession() };
     writeStorage(STORAGE_KEYS.coach, null);
+    writeStorage(STORAGE_KEYS.autoAdapted, null);
     this.render();
     if (this.tab === "profile") this.renderProfile();
   }
