@@ -47,7 +47,7 @@ export const STORAGE_KEYS = {
 /**
  * Collapsed side-panel cards: `collapse:${card.id || aria-labelledby}` = "1" | "0" (app.js makeCollapsible).
  * The rebuild adds `collapse:trainingCard` for the Training card, and for the home page
- * `collapse:activitiesCard`, `collapse:todayCard`, `collapse:healthCard`, `collapse:loadCard`, `collapse:calendarCard`.
+ * `collapse:activitiesCard`, `collapse:todayCard`, `collapse:raceWeekCard`, `collapse:progressCard`, `collapse:healthCard`, `collapse:loadCard`, `collapse:calendarCard`.
  */
 export const collapseKey = (key: string): string => `collapse:${key}`;
 

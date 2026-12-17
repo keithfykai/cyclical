@@ -13,6 +13,8 @@ import { formatDuration, formatPace, sportOf, startOfWeek } from "./analytics.ts
 import { syncGarmin } from "./garminSync.ts";
 import { useTrainingData } from "./hooks.ts";
 import { TodayHeader } from "../home/TodayHeader.tsx";
+import { RaceWeek } from "../home/RaceWeek.tsx";
+import { Progress } from "../home/Progress.tsx";
 import { HealthCards } from "../home/HealthCards.tsx";
 import { LoadChart } from "../home/LoadChart.tsx";
 import { TrainingCalendar } from "../home/Calendar.tsx";
@@ -74,6 +76,8 @@ export function ActivitiesFeed() {
     return (
       <>
         <TodayHeader />
+        <RaceWeek />
+        <Progress />
         <Card collapseKey="activitiesCard" id="activitiesCard" headingId="h-activities" title="Your activities" step="🏅" stepIcon>
           <GarminPrompt what="health, training load, calendar and latest rides, runs and swims" />
         </Card>
@@ -84,6 +88,8 @@ export function ActivitiesFeed() {
   return (
     <>
       <TodayHeader />
+      <RaceWeek />
+      <Progress />
       <HealthCards />
       <LoadChart />
       <TrainingCalendar onOpenActivity={openFromCalendar} />

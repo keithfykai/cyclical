@@ -22,6 +22,7 @@ import { TrendLine, StackedBars } from "./Charts.tsx";
 import { buildCoachSummary } from "./coachSummary.ts";
 import { coachProfileAndPlan, todaySg } from "./coachData.ts";
 import { ActivitiesFeed, GarminPrompt } from "./ActivitiesFeed.tsx";
+import { assess, assessmentText } from "../home/assessment.ts";
 import { activitiesByDate, isSessionDone } from "../home/calendar.ts";
 import { getCoachEngine } from "../coach/coachEngine.ts";
 import { autoAdapt } from "./autoAdapt.ts";
@@ -105,7 +106,9 @@ export function Training() {
     const offContext = registerCoachContextProvider(() => {
       const c = currentLog();
       // The log goes first: the end is what's trimmed when the context is too long.
-      return [c ? workoutLogText(c.log) : "", currentSummary()?.text ?? ""].filter(Boolean).join("\n\n");
+      const { profile, plan } = coachProfileAndPlan();
+      const score = c ? assessmentText(assess({ activities: getTrainingData().activities, sessions: c.sessions, profile, season: plan?.season ?? null, wellness: getAppState().garmin.wellness, connected: true })) : "";
+      return [score, c ? workoutLogText(c.log) : "", currentSummary()?.text ?? ""].filter(Boolean).join("\n\n");
     });
     return () => { document.removeEventListener("visibilitychange", onVis); clearInterval(timer); offService(); offContext(); };
   }, []);
