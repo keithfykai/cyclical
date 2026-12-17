@@ -66,11 +66,21 @@ interface ToolCall { id: string; function: { name: string; arguments?: string } 
 
 /** How many times a plan with check errors is sent back to the coach before it's saved anyway. */
 export const MAX_PLAN_REJECTS = 2;
+/** A race closer than this needs no season plan: it's nearly all taper. */
+const MIN_SEASON_DAYS = 21;
 const RECOVERY_TITLE = /recovery|deload|easy week|lighter week/i;
 const issueText = (list: readonly PlanIssue[]) => list.map((x) => x.message);
 
 /** "Friday": the model gets weekdays wrong when it works them out from a date. */
 const weekday = (iso: string): string => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" });
+
+/** Adds the weekday to every row with a date, at any depth of a tool result. */
+export function withWeekdays(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(withWeekdays);
+  if (!v || typeof v !== "object") return v;
+  const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withWeekdays(x)]));
+  return typeof o.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.date) ? { day: weekday(o.date), ...o } : o;
+}
 
 const newSession = (): string => crypto.randomUUID();
 const errMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -249,7 +259,7 @@ export class CoachEngine {
       : typeof source === "string" ? this.weeks.find((w) => `week:${L.weekRange(w)[0]}` === source)
       : (this.s.view[source] as { plan?: Plan } | undefined)?.plan;
     const x = plan && plan.sessions[session];
-    const a = x && L.sessionActions(x)[act];
+    const a = x && L.sessionActions(x, !!this.s.profile?.indoor_trainer)[act];
     if (!a) return;
     if (isPhone()) this.setOpen(false); // the panel covers the map on phones
     const planner = getService("planner");
@@ -316,15 +326,25 @@ export class CoachEngine {
     this.bump(); // tell every subscriber (the home page's Today card and calendar), not just the open tab
   }
   /**
-   * Remove the saved week plans (My profile's "Clear training plan"); the season plan stays. Plans already
-   * shown in the chat history stay there as a record; the home page, calendar and coach no longer use them.
+   * My profile's "Clear training plan": removes the saved weeks together with the target race, goal
+   * and season plan. Plans already shown in the chat history stay there as a record; the home page,
+   * calendar and coach no longer use them.
    */
   clearPlan(): void {
     if (!this.weeks.length) return;
-    this.storePlan([]);
-    getService("account")?.planCleared?.();
+    this.s.profile = L.withoutRace(this.s.profile);
+    this.storePlan([], null);
+    getService("account")?.planCleared?.({ plan: true, race: true });
     this.save();
     this.bump(); // the Today card and calendar update at once
+  }
+  /** Remove the target race, its goal and the season plan built for it. The weekly plans stay. */
+  removeRace(): void {
+    this.s.profile = L.withoutRace(this.s.profile);
+    this.storePlan(this.weeks, null);
+    getService("account")?.planCleared?.({ plan: false, race: true });
+    this.save();
+    this.bump();
   }
   /** Remove the season plan (the weekly plans stay). */
   clearSeason(): void {
@@ -333,7 +353,44 @@ export class CoachEngine {
     this.save();
     this.bump();
   }
-  /** "Ask the coach for a plan" on the profile tab. */
+  /** The indoor/outdoor choices at the top of My profile: saved at once, leaving unsaved form edits alone. */
+  setSettings(update: { ride_setting?: string; run_setting?: string; indoor_trainer?: boolean }): void {
+    const was = this.s.profile;
+    const next = L.normalizeProfile(was, update);
+    this.noteSettingChange(was, next);
+    this.s.profile = next;
+    const tab = this.tab;
+    this.tab = "chat"; // save() would re-render (and so reset) the profile form
+    this.save();
+    this.tab = tab;
+    this.bump();
+  }
+  private noteSettingChange(was: Profile | null, next: Profile): void {
+    const moved = was?.ride_setting !== next.ride_setting || was?.run_setting !== next.run_setting;
+    this.settingChanged = (moved || this.settingChanged) && this.weeks.some((w) => w.sessions.some((x) => x.date >= todaySG() && L.sessionSetting(x) && !x.done));
+  }
+  /** Indoor/outdoor preferences were just changed and the saved plan has sessions they affect. */
+  settingChanged = false;
+  /** Move the coming sessions to match the new preferences. */
+  applySettings(): void {
+    if (this.busy) return;
+    this.settingChanged = false;
+    const p = this.s.profile || {};
+    const say = (v: string | undefined) => (v === "indoor" ? "indoors" : v === "outdoor" ? "outdoors" : "outdoors or indoors, whichever suits the weather");
+    this.ask(`I'd now rather do my rides ${say(p.ride_setting)} and my runs ${say(p.run_setting)}. Please update the coming sessions in my plan to match.`);
+  }
+  /**
+   * The one "Plan my training" button (My profile and the Today card): the season to race day when
+   * there's a race far enough off and none is saved, and the next training week.
+   */
+  planTraining(): void {
+    const race = this.s.profile?.race_date;
+    const season = !this.season && !!race && L.daysBetween(todaySG(), race) >= MIN_SEASON_DAYS;
+    const last = this.weeks.length ? L.weekRange(this.weeks[this.weeks.length - 1])[1] : "";
+    const week = last >= todaySG() ? "my next training week, after the one I have" : "my training week";
+    this.ask(season ? `Plan my training: map out my season to race day, then plan ${week}` : `Plan ${week}`);
+  }
+  /** Opens a tap-to-ask request in the chat. */
   ask(text: string): void {
     if (this.busy) return;
     this.setTab("chat");
@@ -342,7 +399,9 @@ export class CoachEngine {
 
   // ---------- My profile ----------
   saveProfile(update: Record<string, unknown>): void {
-    const next = L.normalizeProfile(this.s.profile, update);
+    const was = this.s.profile;
+    const next = L.normalizeProfile(was, update);
+    this.noteSettingChange(was, next);
     const skipped = (["run_threshold_pace", "swim_css_per_100m"] as const).filter((k) => {
       const u = update[k];
       return typeof u === "string" && u && next[k] !== u.replace(/^0(\d)/, "$1");
@@ -507,7 +566,7 @@ export class CoachEngine {
       case "get_weather_outlook": {
         const conditions = getService("conditions");
         if (!conditions) return { error: "The weather service hasn't loaded.", note: "No forecast exists beyond the 4-day outlook." };
-        return conditions.weatherOutlook();
+        return withWeekdays(await conditions.weatherOutlook());
       }
       case "find_facilities": {
         const kind = args.kind === "gym" ? "gym" : "pool";
@@ -516,7 +575,7 @@ export class CoachEngine {
         return planner.facilities(kind, Math.min(5, Math.max(1, +(args.limit as number) || 3)));
       }
       case "save_week_plan": {
-        const { plan, warnings } = L.normalizePlan(args);
+        const { plan, warnings } = L.normalizePlan({ ...args, sessions: L.withSettings(args.sessions, s.profile) });
         if (!plan.sessions.length) return { ok: false, error: "The plan had no valid sessions. Each needs a date (YYYY-MM-DD) and a sport." };
         const weeks = L.addWeek(this.weeks, plan);
         const issues = L.validatePlan(plan, s.profile, this.checkContext(plan, weeks));
@@ -535,14 +594,14 @@ export class CoachEngine {
         this.render();
         const first = L.weekRange(plan)[0];
         return {
-          ok: true, saved: true, shown_to_athlete: true, sessions: plan.sessions.length, warnings,
+          ok: true, saved: true, shown_to_athlete: true, sessions: plan.sessions.length, days: plan.sessions.map((x) => `${weekday(x.date)}: ${x.title}`), warnings,
           issues, is_current_week: !!cur && cur.sessions.length > 0 && L.weekRange(cur)[0] === first,
         };
       }
       case "update_plan_sessions": {
         const weeks = this.weeks;
         if (!weeks.length) return { ok: false, error: "There's no saved plan yet. Write one with save_week_plan." };
-        const { plan: clean, warnings } = L.normalizePlan({ sessions: args.sessions });
+        const { plan: clean, warnings } = L.normalizePlan({ sessions: L.withSettings(args.sessions, s.profile) });
         if (!clean.sessions.length) return { ok: false, error: "No valid sessions to change. Each needs a date (YYYY-MM-DD) and a sport.", warnings };
         if (this.autoRun) {
           const planned = weeks.flatMap((w) => w.sessions);

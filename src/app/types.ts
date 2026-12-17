@@ -468,10 +468,10 @@ export interface AccountService {
   /** Something synced changed locally: debounce and save it (app.js onUserDataChange()). */
   changed(kind: "coach" | "home"): void;
   /**
-   * The athlete cleared their training plan. Remembered until the account has saved it, so a sync
-   * that was unfinished or failing at the time can't bring the plan back. Optional for test doubles.
+   * The athlete cleared their training plan, or (race) removed their race and season. Remembered until the account has saved it, so a sync
+   * that was unfinished or failing at the time can't bring it back. Optional for test doubles.
    */
-  planCleared?(): void;
+  planCleared?(what?: { plan?: boolean; race?: boolean }): void;
   /**
    * Re-read the account's copy before changing the plan without being asked, in case another device
    * got there first. False when that isn't possible now.

@@ -5,7 +5,7 @@
 // the grid. The coach's plan is read only. Date and matching logic is in calendar.ts.
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useAppState } from "../../app/store.ts";
-import { allPlanSessions, type Plan, type PlanSession } from "../../lib/coach.ts";
+import { allPlanSessions, settingLabel, type Plan, type PlanSession } from "../../lib/coach.ts";
 import type { TrainingActivity } from "../../services/garmin/types.ts";
 import { Card } from "../../shared/Card.tsx";
 import { getCoachEngine } from "../coach/coachEngine.ts";
@@ -284,7 +284,7 @@ function DayPanel({ date, today, acts, sessions, status, onOpenActivity, onClose
                 <span className="cal-item-main">
                   <b>{s.sport === "rest" ? "Rest" : s.title || SPORT_LABEL[s.sport] || "Session"}</b>
                   <span className="meta">
-                    {[`Planned ${SPORT_LABEL[s.sport]?.toLowerCase() ?? s.sport}`, s.time_of_day === "any" ? "" : words(s.time_of_day), amount, words(s.intensity)].filter(Boolean).join(" · ")}
+                    {[`Planned ${SPORT_LABEL[s.sport]?.toLowerCase() ?? s.sport}`, settingLabel(s).toLowerCase(), s.time_of_day === "any" ? "" : words(s.time_of_day), amount, words(s.intensity)].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 {s.sport !== "rest" && <span className={`cal-badge st-${st}`}>{st === "done" ? "✓ done" : STATUS_TEXT[st]}</span>}

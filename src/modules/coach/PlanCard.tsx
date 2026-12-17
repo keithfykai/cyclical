@@ -4,6 +4,7 @@ import type { Plan, PlanChange } from "../../lib/index.ts";
 import { useService } from "../../app/store.ts";
 import type { CoachEngine, PlanSource } from "./coachEngine.ts";
 import { SPORT_EMOJI, TIME_LABEL, shortDay } from "./labels.ts";
+import { ZwiftRide } from "./ZwiftRide.tsx";
 import "./season.css"; // .plan-issues
 
 export function PlanUpdateCard({ v, onSeePlan }: { v: { reason: string; changes: PlanChange[] }; onSeePlan: () => void }) {
@@ -51,12 +52,14 @@ export function PlanCard({ engine, plan, source }: { engine: CoachEngine; plan: 
             x.duration_min && L.formatDuration(x.duration_min / 60),
             x.intensity && x.intensity.replace("_", " "),
           ].filter(Boolean).join(" · ");
-          const actions = L.sessionActions(x);
+          const actions = L.sessionActions(x, !!engine.s.profile?.indoor_trainer);
+          const where = L.settingLabel(x);
           return (
             <li className={`plan-day sport-${x.sport}${x.done ? " is-done" : ""}`} key={`${x.date}-${j}`}>
               <div className="pd-top">
                 <span className="pd-date">{shortDay(x.date)}{x.time_of_day && x.sport !== "rest" ? ` · ${TIME_LABEL[x.time_of_day]}` : ""}</span>
-                {wx ? <span className="pd-wx" title={wx.summary}>{L.weatherEmoji(wx.summary)}</span> : null}
+                {where ? <span className="pd-where">🏠 {where}</span> : null}
+                {wx && L.sessionSetting(x) !== "indoor" ? <span className="pd-wx" title={wx.summary}>{L.weatherEmoji(wx.summary)}</span> : null}
                 {current && x.sport !== "rest" ? (
                   <label className="pd-done">
                     <input type="checkbox" data-done={j} checked={!!x.done} onChange={(e) => engine.setDone(j, e.target.checked)} /> Done
@@ -66,6 +69,7 @@ export function PlanCard({ engine, plan, source }: { engine: CoachEngine; plan: 
               <div className="pd-title">{SPORT_EMOJI[x.sport] || ""} {x.title}</div>
               {facts ? <div className="pd-facts">{facts}</div> : null}
               {x.details ? <div className="pd-details">{x.details}</div> : null}
+              {x.indoor_ride && !x.done ? <ZwiftRide session={x} ftp={engine.s.profile?.ftp_w} /> : null}
               {actions.length ? (
                 <div className="pd-actions">
                   {actions.map((a, k) => (

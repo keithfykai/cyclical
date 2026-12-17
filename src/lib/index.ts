@@ -10,3 +10,4 @@ export * from "./conditions.ts";
 export * from "./live.ts";
 export * from "./coach.ts";
 export * from "./account.ts";
+export * from "./zwift.ts";

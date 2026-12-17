@@ -41,16 +41,7 @@ function Timeline({ season, today }: { season: Season; today: string }) {
 export function SeasonCard({ engine }: { engine: CoachEngine }) {
   const season = engine.season;
   const today = todaySG();
-  if (!season) {
-    const race = engine.s.profile && engine.s.profile.race_date;
-    return (
-      <section className="pf-section">
-        <div className="pf-head"><h3>Season plan</h3></div>
-        <p className="pf-empty">{race ? "No season plan yet. The coach can map out every week to race day." : "Set your race and date below, then ask the coach to map out your season."}</p>
-        {race ? <button type="button" className="secondary pf-ask" onClick={() => engine.ask("Plan my whole season to race day")}>Ask the coach for a season plan</button> : null}
-      </section>
-    );
-  }
+  if (!season) return null; // "Plan my training" makes one when there's a race to build to
   const wk = L.seasonWeek(season, today);
   const upcoming = season.milestones.filter((m) => m.date >= today).slice(0, 4);
   return (

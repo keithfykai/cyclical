@@ -12,23 +12,18 @@ import { Card } from "../shared/Card.tsx";
 import { ThemeToggle } from "../theme/ThemeToggle.tsx";
 import { Credits } from "./Credits.tsx";
 import { Planner } from "../modules/planner/Planner.tsx";
+import { Logo } from "../shared/Logo.tsx";
 import { Conditions } from "../modules/conditions/Conditions.tsx";
 import { LiveSession } from "../modules/live/LiveSession.tsx";
 import { Coach } from "../modules/coach/Coach.tsx";
 import { Account } from "../modules/account/Account.tsx";
 import { Training } from "../modules/training/Training.tsx";
 
-/** The medal logo: original finisher's medal stamped C for Cyclical (not the IRONMAN trademark). */
 function Brand() {
   return (
     <header className="brand">
       <a className="brand-home" href="index.html" title="Cyclical home">
-        <svg className="logo" viewBox="0 0 40 44" aria-hidden="true">
-          <path className="ribbon" d="M9 2h8l5 13h-8zM31 2h-8l-5 13h8z" />
-          <circle className="disc" cx="20" cy="27" r="15" />
-          <circle className="ring" cx="20" cy="27" r="12" />
-          <text x="20" y="32.4" textAnchor="middle">C</text>
-        </svg>
+        <Logo />
         <div>
           <h1>Cyclical</h1>
         </div>

@@ -1,5 +1,6 @@
 // Landing page. Started as a port of the original index.html body (CSS in landing.css, extracted
 // verbatim); the copy now leads with the Garmin home dashboard, then routes, the coach and setup.
+import { Logo } from "../shared/Logo.tsx";
 import { ThemeToggle } from "../theme/ThemeToggle.tsx";
 import { CFG } from "../config.ts";
 import { HERO_MAP_SIZE, HERO_ROUTE, heroMapUrl } from "./heroRoute.ts";
@@ -13,13 +14,7 @@ function Header() {
     <header className="top">
       <div className="wrap nav">
         <a className="mark" href="#top" aria-label="Cyclical home">
-          {/* The app's finisher's medal stamped C for Cyclical (not the IRONMAN trademark). */}
-          <svg viewBox="0 0 40 44" aria-hidden="true">
-            <path d="M9 2h8l5 13h-8zM31 2h-8l-5 13h8z" fill="#f2f2f5" />
-            <circle cx="20" cy="27" r="15" fill="#fc4c02" />
-            <circle cx="20" cy="27" r="12" fill="none" stroke="#fff" strokeWidth="1.5" />
-            <text x="20" y="32.4" textAnchor="middle" fontFamily="IBM Plex Sans, sans-serif" fontWeight="700" fontSize="15" fill="#fff">C</text>
-          </svg>
+          <Logo />
           <span>Cyclical</span>
         </a>
         <nav className="nav-links" aria-label="Page">

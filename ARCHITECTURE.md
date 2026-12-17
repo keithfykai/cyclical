@@ -31,7 +31,7 @@ Six port agents work in parallel. **Each agent edits only the directory it owns.
 | `src/modules/coach/` and `src/modules/account/` | coach and account agent | Entries `Coach.tsx` and `Account.tsx` |
 | `src/landing/` | landing agent | Entry `Landing.tsx`. `landing.css` is index.html's inline `<style>`, extracted verbatim |
 | `src/modules/training/` | training agent | Entry `Training.tsx` (new: Garmin and training) |
-| `public/` | scaffold | `data/*` (unchanged datasets), `favicon.svg`, `.nojekyll` |
+| `public/` | scaffold | `data/*` (unchanged datasets), `favicon.svg`, `apple-touch-icon.png`, `.nojekyll` |
 | `coach-worker/`, `firestore.rules`, `firebase.json`, `.firebaserc`, `tests-firebase/`, `scripts/` | unchanged copies | `scripts/build.mjs` is the old static build and is no longer used (Vite replaces it) |
 
 Inside your own directory you can create any files you like: components, hooks, CSS modules, and helpers with their own `*.test.ts` under `src/`.

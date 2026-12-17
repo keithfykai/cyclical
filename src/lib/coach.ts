@@ -1,7 +1,10 @@
 // AI Coach: profile, plans and message text; changing a saved plan, photos in the chat.
 // Ported from lib.js (lines 804-993, 1066-1111).
+import { normalizeSteps, stepsMinutes } from "./zwift.ts";
+import type { RideStep } from "./zwift.ts";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+
 export type Weekday = (typeof DAYS)[number];
 
 const clampNum = (v: unknown, lo: number, hi: number): number | undefined =>
@@ -68,6 +71,9 @@ export type Experience = (typeof EXPERIENCE)[number];
 export type Methodology = (typeof METHODOLOGIES)[number];
 
 /** The athlete profile saved by the coach (localStorage coach:v1 and Firestore users/{uid}.profile). */
+export const SETTINGS = ["outdoor", "indoor"] as const;
+export type Setting = (typeof SETTINGS)[number];
+
 export interface Profile {
   name?: string;
   race_name?: string;
@@ -96,9 +102,20 @@ export interface Profile {
   swim_css_per_100m?: string;
   max_hr?: number;
   indoor_trainer?: boolean;
+  /** Where they'd rather ride and run. Missing: no preference (outdoors, or inside in bad weather). */
+  ride_setting?: Setting;
+  run_setting?: Setting;
   injuries?: string;
   notes?: string;
 }
+
+/** The profile with the target race and its goal removed, keeping everything about the athlete. Null when nothing is left. */
+export function withoutRace(p: Profile | null | undefined): Profile | null {
+  if (!p) return null;
+  const { race_name: _a, race_type: _b, race_distance_km: _c, race_date: _d, race_location: _e, race_url: _f, race_course: _g, race_bike_elevation_m: _h, goal: _i, ...rest } = p;
+  return Object.keys(rest).length ? rest : null;
+}
+export const hasRace = (p: Profile | null | undefined): boolean => !!p && !!(p.race_name || p.race_date || p.goal || (p.race_type && p.race_type !== "none"));
 
 /** "m:ss" for a pace between lo and hi minutes, or undefined. */
 const paceText = (v: unknown, lo: number, hi: number): string | undefined => {
@@ -147,6 +164,8 @@ export function normalizeProfile(saved: Profile | null | undefined, update: Reco
   set("swim_css_per_100m", paceText(u.swim_css_per_100m, 0.75, 5));
   set("max_hr", clampNum(u.max_hr, 120, 230));
   if (typeof u.indoor_trainer === "boolean") out.indoor_trainer = u.indoor_trainer;
+  oneOf("ride_setting", SETTINGS);
+  oneOf("run_setting", SETTINGS);
   set("injuries", cut(u.injuries, 300) || undefined);
   set("notes", cut(u.notes, 400) || undefined);
   return out as Profile;
@@ -189,6 +208,41 @@ export interface PlanSession {
   ride_km?: number;
   run_km?: number;
   swim_m?: number;
+  /** The ride (or a brick's ride leg) is on an indoor trainer or gym bike. */
+  indoor_ride?: boolean;
+  /** The run (or a brick's run leg) is on a treadmill. */
+  indoor_run?: boolean;
+  /** An indoor ride's exact steps in % of FTP (a brick's are its ride leg). */
+  steps?: RideStep[];
+}
+
+/** Where a session happens: "indoor", "outdoor", or "mixed" for a brick with one leg inside. Null for other sports. */
+export function sessionSetting(s: Pick<PlanSession, "sport" | "indoor_ride" | "indoor_run">): Setting | "mixed" | null {
+  if (s.sport === "ride") return s.indoor_ride ? "indoor" : "outdoor";
+  if (s.sport === "run") return s.indoor_run ? "indoor" : "outdoor";
+  if (s.sport !== "brick") return null;
+  return s.indoor_ride && s.indoor_run ? "indoor" : s.indoor_ride || s.indoor_run ? "mixed" : "outdoor";
+}
+
+/** "Indoor", "Ride indoors" / "Run indoors" for a mixed brick, or "" outdoors. */
+export function settingLabel(s: Pick<PlanSession, "sport" | "indoor_ride" | "indoor_run">): string {
+  const w = sessionSetting(s);
+  return w === "indoor" ? "Indoor" : w === "mixed" ? (s.indoor_ride ? "Ride indoors" : "Run indoors") : "";
+}
+
+/**
+ * The athlete's indoor preferences on sessions from the coach that don't say where they are. One
+ * the coach explicitly put outdoors (indoor_ride: false) stays outdoors.
+ */
+export function withSettings(sessions: unknown, profile: Profile | null | undefined): unknown {
+  if (!Array.isArray(sessions) || !profile) return sessions;
+  return sessions.map((s) => {
+    if (!s || typeof s !== "object") return s;
+    const x = { ...(s as Record<string, unknown>) };
+    if (profile.ride_setting === "indoor" && (x.sport === "ride" || x.sport === "brick") && typeof x.indoor_ride !== "boolean") x.indoor_ride = true;
+    if (profile.run_setting === "indoor" && (x.sport === "run" || x.sport === "brick") && typeof x.indoor_run !== "boolean") x.indoor_run = true;
+    return x;
+  });
 }
 /** One week of training: what save_week_plan delivers. */
 export interface WeekPlan {
@@ -265,7 +319,7 @@ export function coachContext(profile: Profile | null | undefined, plan: Partial<
       sessions: cur.sessions.map((x) => {
         const status: SessionStatus = x.done || (actual && x.date <= today && actual.isDone(x)) ? "done" : x.date < today ? "not done" : x.date === today ? "today" : "upcoming";
         const keep: Record<string, unknown> = { date: x.date, sport: x.sport, title: x.title, status };
-        for (const k of ["distance_km", "ride_km", "run_km", "swim_m", "elevation_m", "duration_min", "intensity"] as const) if (x[k] !== undefined) keep[k] = x[k];
+        for (const k of ["distance_km", "ride_km", "run_km", "swim_m", "elevation_m", "duration_min", "intensity", "indoor_ride", "indoor_run"] as const) if (x[k] !== undefined) keep[k] = x[k];
         return keep as NonNullable<CoachContext["current_plan"]>["sessions"][number];
       }),
     };
@@ -303,7 +357,19 @@ export function normalizePlan(raw: unknown): { plan: Plan; warnings: string[] } 
       return n;
     };
     if (sport === "ride" || sport === "run") opt("distance_km", km(s.distance_km, PLAN_LIMITS[sport], sport === "ride" ? "Ride" : "Run"));
-    if (sport === "ride" || sport === "brick") opt("elevation_m", clampNum(s.elevation_m, ...PLAN_LIMITS.elevation));
+    if ((sport === "ride" || sport === "brick") && s.indoor_ride === true) out.indoor_ride = true;
+    if ((sport === "run" || sport === "brick") && s.indoor_run === true) out.indoor_run = true;
+    const steps = out.indoor_ride ? normalizeSteps(s.steps) : undefined;
+    if (steps) {
+      out.steps = steps;
+      // What's shown and what's ridden must agree: the steps decide how long the ride is.
+      const total = stepsMinutes(steps);
+      if (sport === "ride") {
+        if (out.duration_min && Math.abs(out.duration_min - total) > Math.max(5, total * 0.1)) warnings.push(`The steps on ${date} add up to ${total} min, not ${out.duration_min}; saved as ${total} min.`);
+        out.duration_min = total;
+      }
+    } else if (out.indoor_ride && Array.isArray(s.steps)) warnings.push(`The steps on ${date} weren't valid, so they were left out.`);
+    if ((sport === "ride" || sport === "brick") && !out.indoor_ride) opt("elevation_m", clampNum(s.elevation_m, ...PLAN_LIMITS.elevation));
     if (sport === "brick") {
       opt("ride_km", km(s.ride_km, PLAN_LIMITS.ride, "Brick ride"));
       opt("run_km", km(s.run_km, PLAN_LIMITS.run, "Brick run"));
@@ -330,18 +396,23 @@ export type SessionAction =
 
 /**
  * What a session's Build button does: build a route ({ action: "route", mode, km, gain }),
- * a brick's two legs, show pools, show gyms, or nothing for rest days.
+ * a brick's two legs, show pools, show gyms, or nothing for rest days. Indoor legs need no route:
+ * they get a gym, unless it's a ride and the athlete has a trainer at home.
  */
-export function sessionActions(s: Partial<PlanSession> | null | undefined): SessionAction[] {
+export function sessionActions(s: Partial<PlanSession> | null | undefined, hasTrainer = false): SessionAction[] {
   if (!s) return [];
+  const gym: SessionAction = { action: "gyms", label: "Find a gym" };
+  if (s.sport === "ride" && s.indoor_ride) return hasTrainer ? [] : [gym];
+  if (s.sport === "run" && s.indoor_run) return [gym];
   const gain = Math.round(s.elevation_m || 0);
   if ((s.sport === "ride" || s.sport === "run") && s.distance_km) {
     return [{ action: "route", mode: s.sport, km: Math.round(s.distance_km), gain: s.sport === "ride" ? gain : 0, label: "Build this route" }];
   }
   if (s.sport === "brick") {
     const out: SessionAction[] = [];
-    if (s.ride_km) out.push({ action: "route", mode: "ride", km: Math.round(s.ride_km), gain, label: "Build ride leg" });
-    if (s.run_km) out.push({ action: "route", mode: "run", km: Math.round(s.run_km), gain: 0, label: "Build run leg" });
+    if (s.ride_km && !s.indoor_ride) out.push({ action: "route", mode: "ride", km: Math.round(s.ride_km), gain, label: "Build ride leg" });
+    if (s.run_km && !s.indoor_run) out.push({ action: "route", mode: "run", km: Math.round(s.run_km), gain: 0, label: "Build run leg" });
+    if (s.indoor_run || (s.indoor_ride && !hasTrainer)) out.push(gym);
     return out;
   }
   if (s.sport === "swim") return [{ action: "pools", label: "Find a pool" }];
@@ -407,6 +478,7 @@ export function sameTraining(a: PlanSession, b: PlanSession): boolean {
   for (const k of ["distance_km", "ride_km", "run_km", "swim_m", "elevation_m", "duration_min"] as const) {
     if (a[k] !== undefined && b[k] !== undefined && a[k] !== b[k]) return false;
   }
+  if (!a.indoor_ride !== !b.indoor_ride || !a.indoor_run !== !b.indoor_run) return false;
   const x = a.intensity || "", y = b.intensity || "";
   return !((EASY_WORDS.test(x) && HARD_WORDS.test(y)) || (HARD_WORDS.test(x) && EASY_WORDS.test(y)));
 }

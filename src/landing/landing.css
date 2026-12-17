@@ -50,7 +50,7 @@ a { color: inherit; }
 .top { background: var(--hero); color: var(--hero-ink); }
 .nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 18px; }
 .mark { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 700 19px/1 var(--font-ui); letter-spacing: -0.01em; }
-.mark svg { width: 30px; height: 33px; flex: none; }
+.mark svg { width: 36px; height: 36px; flex: none; }
 .nav-links { display: flex; align-items: center; gap: 26px; font-size: 15px; color: var(--hero-muted); }
 .nav-links a { text-decoration: none; }
 .nav-links a:hover { color: var(--hero-ink); }
@@ -205,3 +205,7 @@ footer { padding: 40px 0 56px; color: var(--muted); font-size: 14px; }
   .preview-map { aspect-ratio: 500 / 440; }
   .preview-map .chip-stats { bottom: 30px; }
 }
+
+/* Logo (shared/Logo.tsx) */
+.logo .gear { fill: #fc4c02; }
+.logo .loop { fill: none; stroke: #fff; stroke-width: 3.2; stroke-linejoin: round; }

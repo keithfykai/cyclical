@@ -1,7 +1,7 @@
 // Copy and labels from coach.js (lines 6-50), plus the running, cycling and swim race types.
 import type { Experience, Methodology, PlanSport, RaceType, SwimLevel, TimeOfDay, TrainingPhaseName } from "../../lib/index.ts";
 
-export const MAX_ROUNDS = 8;
+export const MAX_ROUNDS = 10; // a season and a week, with room for plan checks
 export const KEEP_MESSAGES = 60;
 export const KEEP_VIEW = 80;
 export const SPORT_EMOJI: Record<PlanSport, string> = { ride: "🚴", run: "🏃", swim: "🏊", brick: "🚴🏃", strength: "🏋️", rest: "😴" };

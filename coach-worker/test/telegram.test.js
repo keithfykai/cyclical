@@ -162,3 +162,15 @@ test("dayPlan looks into the app's stored weeks for the date", () => {
   assert.equal(dayPlan(plan, "2027-08-05").kind, "rest");
   assert.equal(dayPlan(plan, "2027-01-10").kind, "stale");
 });
+
+test("indoor sessions say so and skip the weather", () => {
+  const plan = (s) => ({ sessions: [{ date: "2026-12-18", title: "Session", duration_min: 60, ...s }] });
+  const msg = (s) => dayMessage({ plan: plan(s), date: "2026-12-18", outlook: "Thundery showers", lightning: { total: 4 } });
+  const inside = msg({ sport: "ride", indoor_ride: true });
+  assert.match(inside, /1 h · indoors/);
+  assert.doesNotMatch(inside, /Thundery|Lightning/);
+  assert.match(msg({ sport: "ride" }), /Thundery showers/);
+  const mixed = msg({ sport: "brick", indoor_ride: true });
+  assert.match(mixed, /ride indoors/);
+  assert.match(mixed, /Thundery/);
+});

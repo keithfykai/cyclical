@@ -115,7 +115,7 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
         {!s.view.length ? (
           <div className="coach-msg coach">
             <p>Hi! I'm your AI endurance coach, for triathlon, running, cycling and open-water swimming. I can plan your training week around your race or goal, your schedule and Singapore's weather, then build each ride and run on the map.</p>
-            <p>Tap <b>Plan my training week</b> to start, or ask me anything.</p>
+            <p>Tap <b>Plan my training week</b> below to start, or ask me anything.</p>
           </div>
         ) : s.view.map((v, i) => {
           switch (v.type) {

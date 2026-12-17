@@ -109,6 +109,10 @@ export function sessionSummary(s) {
   }
   if (s.sport === "swim" && s.swim_m) parts.push(`${s.swim_m} m`);
   if (s.duration_min) parts.push(duration(s.duration_min));
+  const rideIn = s.indoor_ride === true && (s.sport === "ride" || s.sport === "brick");
+  const runIn = s.indoor_run === true && (s.sport === "run" || s.sport === "brick");
+  if (s.sport === "brick" && rideIn !== runIn) parts.push(rideIn ? "ride indoors" : "run indoors");
+  else if (rideIn || runIn) parts.push("indoors");
   if (s.intensity) parts.push(String(s.intensity));
   if (WHEN[s.time_of_day]) parts.push(WHEN[s.time_of_day]);
   return parts.join(" · ");
@@ -165,6 +169,8 @@ export function dayMessage({ plan, date, when = "Today", outlook = "", lightning
     return `${icon} <b>${escapeHtml(title)}</b>${sum ? `\n${escapeHtml(sum)}` : ""}${s.details ? `\n${escapeHtml(s.details)}` : ""}`;
   });
   const wx = [];
+  const inside = day.sessions.every((s) => (s.sport === "ride" && s.indoor_ride) || (s.sport === "run" && s.indoor_run) || (s.sport === "brick" && s.indoor_ride && s.indoor_run));
+  if (inside) { outlook = ""; lightning = null; } // the weather doesn't matter
   if (outlook) wx.push(escapeHtml(outlook));
   if (lightning && lightning.total > 0) wx.push(`⚡ Lightning right now: ${lightning.total} strike${lightning.total === 1 ? "" : "s"} across Singapore. Wait for it to clear before heading out.`);
   const tail = (wx.length ? `\n\n${wx.join("\n")}` : "") + link;

@@ -23,6 +23,7 @@ export interface WorkoutEntry {
   min: number;
   hr?: number;
   load?: number;
+  indoor?: boolean;
   verdict: Verdict;
   /** What the plan had that day: the matched session, or for an extra what was planned instead. */
   plan?: string;
@@ -58,7 +59,9 @@ function plannedKm(s: PlanSession, sport: GarminSport): number | undefined {
 
 function compare(s: PlanSession, a: TrainingActivity): Verdict {
   const sport = sportOf(a.type);
-  const km = plannedKm(s, sport);
+  // Indoors, distance depends on the machine: go by time when the plan gives one.
+  const inside = a.isIndoor || (sport === "ride" ? s.indoor_ride : s.indoor_run);
+  const km = inside && s.duration_min && s.sport !== "brick" ? undefined : plannedKm(s, sport);
   const ratio = km && a.distance > 0 ? a.distance / km : s.duration_min && s.sport !== "brick" ? minutes(a) / s.duration_min : 1;
   return ratio < 0.7 ? "short" : ratio > 1.3 ? "long" : "planned";
 }
@@ -89,6 +92,7 @@ export function buildWorkoutLog(activities: readonly TrainingActivity[], session
         id: a.id, date, sport: sportOf(a.type), km: km1(a.distance || 0), min: minutes(a),
         verdict: s ? compare(s, a) : planned.length ? "extra" : "unplanned",
       };
+      if (a.isIndoor) e.indoor = true;
       if (a.avgHeartRate) e.hr = Math.round(a.avgHeartRate);
       if (a.trainingLoad) e.load = Math.round(a.trainingLoad);
       const plan = s ? sessionText(s) : instead.map(sessionText).join(" and ");
@@ -105,8 +109,8 @@ export function buildWorkoutLog(activities: readonly TrainingActivity[], session
 }
 
 /** "run 15.2 km, 88 min" */
-export function workoutText(e: Pick<WorkoutEntry, "sport" | "km" | "min">): string {
-  const name = e.sport === "other" ? "other activity" : e.sport;
+export function workoutText(e: Pick<WorkoutEntry, "sport" | "km" | "min" | "indoor">): string {
+  const name = e.indoor ? `indoor ${e.sport}` : e.sport === "other" ? "other activity" : e.sport;
   const dist = !e.km ? "" : e.sport === "swim" ? `${Math.round(e.km * 1000)} m` : `${e.km} km`;
   return [[name, dist].filter(Boolean).join(" "), e.min ? `${e.min} min` : ""].filter(Boolean).join(", ");
 }

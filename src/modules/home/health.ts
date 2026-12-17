@@ -4,6 +4,7 @@
 // No DOM, store or storage access, so everything here runs under vitest in node.
 // Dates are YYYY-MM-DD strings; "today" is always passed in (the Singapore date in the app).
 import type { DailyWellness, Wx24Forecast } from "../../app/types.ts";
+import { sessionSetting } from "../../lib/coach.ts";
 import type { PlanSession } from "../../lib/coach.ts";
 import type { TrainingActivity } from "../../services/garmin/types.ts";
 import { sportOf } from "../training/analytics.ts";
@@ -321,16 +322,20 @@ export function sessionDone(session: PlanSession, activities: readonly Pick<Trai
 
 export interface RouteAction { kind: "route"; mode: "ride" | "run"; km: number; gain: number }
 export interface PoolAction { kind: "pools" }
+export interface GymAction { kind: "gyms" }
 
 /**
  * What the Today card's button does for a session: a route for ride/run (brick → its ride leg),
  * pools for swims, nothing otherwise. Distance falls back to `fallback` (the readiness suggestion
  * or the mode's default) when the plan gives only a duration.
  */
-export function sessionAction(session: PlanSession, fallback: (mode: "ride" | "run") => { km: number; gain: number } | null): RouteAction | PoolAction | null {
+export function sessionAction(session: PlanSession, fallback: (mode: "ride" | "run") => { km: number; gain: number } | null, hasTrainer = false): RouteAction | PoolAction | GymAction | null {
   if (session.sport === "swim") return { kind: "pools" };
+  // Indoors needs no route: a gym, or nothing for a ride on the athlete's own trainer. A brick with
+  // one leg inside gets a route for the other.
+  if (sessionSetting(session) === "indoor") return session.sport === "ride" && hasTrainer ? null : { kind: "gyms" };
   if (session.sport !== "ride" && session.sport !== "run" && session.sport !== "brick") return null;
-  const mode: "ride" | "run" = session.sport === "run" ? "run" : session.sport === "brick" && !num(session.ride_km) && num(session.run_km) ? "run" : "ride";
+  const mode: "ride" | "run" = session.sport === "run" || session.indoor_ride ? "run" : session.sport === "brick" && session.indoor_run ? "ride" : session.sport === "brick" && !num(session.ride_km) && num(session.run_km) ? "run" : "ride";
   const planned = session.sport === "brick" ? (mode === "ride" ? num(session.ride_km) : num(session.run_km)) ?? num(session.distance_km) : num(session.distance_km);
   const gain = mode === "ride" ? Math.max(0, Math.round(num(session.elevation_m) ?? 0)) : 0;
   if (planned && planned > 0) return { kind: "route", mode, km: Math.round(planned), gain };

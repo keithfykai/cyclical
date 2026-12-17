@@ -1,41 +1,29 @@
-// The home page's "Today" card: a readiness ring, what to do today (the coach plan's session, or
-// the readiness suggestion) with a Plan this route / Find a pool button, and a one-glance
-// conditions strip (2-hour forecast near home, today's temperatures, lightning, best dry window).
+// The home page's first card, "Today's workout": the coach plan's session (or the readiness
+// suggestion, or a way to get a plan) as the main thing on the page, with its instructions, a big
+// action button and a done button. Readiness and a one-glance conditions strip follow below it.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { getService, useAppState, useService } from "../../app/store.ts";
+import { getService, useAppState } from "../../app/store.ts";
 import { MODES, SG_CENTRE } from "../../app/constants.ts";
 import type { Readiness } from "../../app/types.ts";
 import * as L from "../../lib/index.ts";
+import { allPlanSessions } from "../../lib/coach.ts";
 import type { PlanSession } from "../../lib/coach.ts";
 import { Card } from "../../shared/Card.tsx";
 import { getCoachEngine } from "../coach/coachEngine.ts";
+import { ZwiftRide } from "../coach/ZwiftRide.tsx";
 import { forecast2h, nearestArea, shortForecast, wx24Record } from "../conditions/derive.ts";
 import { coachProfileAndPlan } from "../training/coachData.ts";
 import { useReadinessSuggestion, useTrainingData } from "../training/hooks.ts";
 import { adaptMessage, workoutText } from "../training/workoutLog.ts";
 import { autoAdaptVersion, currentNotice, dismissNotice, failedWorkouts, isAdapting, settle, subscribeAutoAdapt, undoAdapt } from "../training/autoAdapt.ts";
-import { dayLabel } from "./calendar.ts";
+import { addDays, dayLabel } from "./calendar.ts";
+import { useCoachPlan } from "./useCoachPlan.ts";
 import { bestWindow, sessionAction, sessionDone, sgDate, todaySession } from "./health.ts";
-import type { PoolAction, RouteAction } from "./health.ts";
+import type { GymAction, PoolAction, RouteAction } from "./health.ts";
 import "./home.css";
 
 const SPORT_ICON: Record<string, string> = { ride: "🚴", run: "🏃", swim: "🏊", brick: "🚴🏃", strength: "🏋️", rest: "😴" };
 const TIME_LABEL: Record<string, string> = { early_morning: "Early morning", morning: "Morning", evening: "Evening", any: "" };
-
-/** Re-render on coach changes, on focus, and every minute (plan ticks and the date roll over). */
-function useCoachPlan() {
-  const engine = getCoachEngine();
-  useSyncExternalStore(engine.subscribe, engine.getVersion, engine.getVersion);
-  useService("coach"); // re-render when the coach registers (its live state replaces the saved copy)
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const re = () => setTick((n) => n + 1);
-    window.addEventListener("focus", re);
-    const t = setInterval(re, 60_000);
-    return () => { window.removeEventListener("focus", re); clearInterval(t); };
-  }, []);
-  return coachProfileAndPlan().plan;
-}
 
 export function TodayHeader() {
   const readiness = useAppState((s) => s.garmin.readiness);
@@ -48,34 +36,53 @@ export function TodayHeader() {
   const sessionMode = session && (session.sport === "run" ? "run" : session.sport === "ride" || session.sport === "brick" ? "ride" : null);
   // Always called (hooks order); swim and unknown readiness give null.
   const suggestion = useReadinessSuggestion(sessionMode ?? undefined);
+  const collapsed = useAppState((s) => !!s.collapsed.todayCard);
+  const tomorrow = (plan ? allPlanSessions(plan) : []).filter((x) => x.date === addDays(today, 1));
 
   return (
-    <Card collapseKey="todayCard" id="todayCard" headingId="h-today" title="Today" step="☀️" stepIcon meta={todayMeta()}>
+    <Card
+      collapseKey="todayCard" id="todayCard" className="hm-hero-card" headingId="h-today" title="Today’s workout" step="☀️" stepIcon
+      meta={collapsed && session ? session.title : todayMeta()} // still says what's on when collapsed
+    >
       <div className="hm-today">
-        <ReadinessRing readiness={readiness} connected={connected} />
         <div className="hm-today-main">
           {session ? (
-            <SessionBlock session={session} done={sessionDone(session, activities, today)} fallback={suggestion ? { km: suggestion.distanceKm, gain: suggestion.gainM } : null} />
+            <SessionBlock session={session} others={(plan?.sessions ?? []).filter((x) => x.date === today && x !== session && x.sport !== "rest")} onDone={(v) => { if (plan) getCoachEngine().setDone(plan.sessions.indexOf(session), v); }} done={sessionDone(session, activities, today)} fallback={suggestion ? { km: suggestion.distanceKm, gain: suggestion.gainM } : null} />
           ) : suggestion ? (
-            <div className="hm-todo">
-              <span className="meta">What to do today</span>
-              <b>{suggestion.headline}</b>
-              <span className="hint">From your readiness and usual distance. No coach session planned for today.</span>
-              <RouteButton action={{ kind: "route", mode: storeMode === "run" ? "run" : "ride", km: suggestion.distanceKm, gain: suggestion.gainM }} />
+            <div className="hm-hero">
+              <span className="hm-eyebrow">Suggested for today</span>
+              <div className="hm-hero-title"><span className="hm-hero-icon" aria-hidden="true">{SPORT_ICON[storeMode === "run" ? "run" : "ride"]}</span><b>{suggestion.headline}</b></div>
+              <p className="hm-hero-text">From your readiness and usual distance. {plan ? "Your plan has nothing for today." : "You have no training plan yet."}</p>
+              {prefersIndoor(storeMode) ? (
+                <p className="hm-hero-text">{storeMode === "run" ? "You prefer running indoors: do the same distance on a treadmill." : "You prefer riding indoors: match the effort on a trainer or gym bike."}</p>
+              ) : null}
+              <div className="hm-hero-acts">
+                {prefersIndoor(storeMode) ? null : <ActionButton action={{ kind: "route", mode: storeMode === "run" ? "run" : "ride", km: suggestion.distanceKm, gain: suggestion.gainM }} />}
+                {!plan && <PlanWeekButton secondary={!prefersIndoor(storeMode)} />}
+              </div>
             </div>
           ) : (
-            <div className="hm-todo">
-              <span className="meta">What to do today</span>
-              <span className="hint">{plan ? "Nothing planned for today." : "Ask the coach for a weekly plan to see today's session here."}</span>
-              {!plan && <button type="button" className="link-btn" onClick={() => getService("coach")?.open()}>Open the coach</button>}
+            <div className="hm-hero">
+              <span className="hm-eyebrow">{plan ? "Nothing planned today" : "No training plan yet"}</span>
+              <div className="hm-hero-title"><span className="hm-hero-icon" aria-hidden="true">🗓️</span><b>{plan ? (tomorrow.length ? "Enjoy the day off" : "Time for your next week") : "Get your workout for today"}</b></div>
+              <p className="hm-hero-text">{plan ? (tomorrow.length ? "Your plan picks up again tomorrow." : "Your plan has no more sessions coming up.") : "The AI Coach builds a week around your race, your time and the weather. Each day’s workout then shows here."}</p>
+              {!tomorrow.length && <div className="hm-hero-acts"><PlanWeekButton /></div>}
             </div>
           )}
+          {tomorrow.length ? <p className="hm-next"><span>Tomorrow</span> {tomorrow.map((x) => [SPORT_ICON[x.sport], x.sport === "rest" ? "Rest day" : x.title, mainAmount(x)].filter(Boolean).join(" ")).join(", ")}</p> : null}
         </div>
       </div>
       {connected && plan && <OwnWorkouts />}
+      <ReadinessRing readiness={readiness} connected={connected} />
       <ConditionsStrip />
     </Card>
   );
+}
+
+/** The athlete's My profile setting for the activity the suggestion is for. */
+function prefersIndoor(mode: string): boolean {
+  const p = coachProfileAndPlan().profile;
+  return (mode === "run" ? p?.run_setting : p?.ride_setting) === "indoor";
 }
 
 function todayMeta(): string {
@@ -113,31 +120,59 @@ function ReadinessRing({ readiness, connected }: { readiness: Readiness | null; 
 
 // ─── Today's session ────────────────────────────────────────────────────────
 
-function SessionBlock({ session, done, fallback }: { session: PlanSession; done: "plan" | "garmin" | false; fallback: { km: number; gain: number } | null }) {
-  const facts = [
-    session.time_of_day && TIME_LABEL[session.time_of_day],
-    session.distance_km ? `${session.distance_km} km` : null,
-    session.ride_km ? `ride ${session.ride_km} km` : null,
-    session.run_km ? `run ${session.run_km} km` : null,
-    session.swim_m ? `${session.swim_m} m` : null,
-    session.duration_min ? L.formatDuration(session.duration_min / 60) : null,
-    session.elevation_m ? `↑${session.elevation_m} m` : null,
-    session.intensity ? session.intensity.replace(/_/g, " ") : null,
-  ].filter(Boolean).join(" · ");
-  const action = sessionAction(session, (mode) => fallback ?? (MODES[mode].def ? { km: MODES[mode].def as number, gain: 0 } : null));
+/** "10 km", "1800 m" or "45 min": the one number that sums a session up. */
+function mainAmount(x: PlanSession): string {
+  if (x.sport === "rest") return "";
+  if (x.sport === "brick" && (x.ride_km || x.run_km)) return [x.ride_km, x.run_km].filter(Boolean).join(" + ") + " km";
+  return x.distance_km ? `${x.distance_km} km` : x.swim_m ? `${x.swim_m} m` : x.duration_min ? timeText(x.duration_min) : "";
+}
+/** "45 min", "1 h" or "2 h 10" */
+function timeText(min: number): string {
+  const m = Math.round(min), h = Math.floor(m / 60);
+  return !h ? `${m} min` : m % 60 ? `${h} h ${String(m % 60).padStart(2, "0")}` : `${h} h`;
+}
+/** "Race pace" */
+const effortText = (t: string) => { const w = t.replace(/_/g, " "); return w.charAt(0).toUpperCase() + w.slice(1); };
+
+function SessionBlock({ session: x, others, done, onDone, fallback }: {
+  session: PlanSession; others: PlanSession[]; done: "plan" | "garmin" | false; onDone: (done: boolean) => void; fallback: { km: number; gain: number } | null;
+}) {
+  const rest = x.sport === "rest";
+  const stats = ([
+    ["Distance", x.sport === "swim" ? x.swim_m && `${x.swim_m} m` : x.distance_km && `${x.distance_km} km`],
+    ["Ride", x.sport === "brick" && x.ride_km && `${x.ride_km} km`],
+    ["Run", x.sport === "brick" && x.run_km && `${x.run_km} km`],
+    ["Time", !rest && x.duration_min && timeText(x.duration_min)],
+    ["Climb", x.elevation_m && `${x.elevation_m} m`],
+    ["Effort", !rest && x.intensity && effortText(x.intensity)],
+  ] as [string, string | 0 | false | undefined][]).filter(([, v]) => v);
+  const where = [x.time_of_day && TIME_LABEL[x.time_of_day], L.settingLabel(x)].filter(Boolean).join(" · ");
+  const action = sessionAction(x, (mode) => fallback ?? (MODES[mode].def ? { km: MODES[mode].def as number, gain: 0 } : null), !!coachProfileAndPlan().profile?.indoor_trainer);
   return (
-    <div className="hm-todo">
-      <span className="meta">Today's session</span>
-      <b><span aria-hidden="true">{SPORT_ICON[session.sport] ?? "•"} </span>{session.title}</b>
-      {facts && <span className="hm-facts">{facts}</span>}
-      {session.sport !== "rest" && (
-        <span className={`hm-done${done ? " yes" : ""}`}>
-          {done === "plan" ? "✓ Done" : done === "garmin" ? "✓ Done (synced from Garmin)" : "Not done yet"}
-        </span>
+    <div className={`hm-hero${done ? " is-done" : ""}`}>
+      <span className="hm-eyebrow">{done ? "✓ Done for today" : rest ? "Rest day" : where || "From your plan"}</span>
+      <div className="hm-hero-title"><span className="hm-hero-icon" aria-hidden="true">{SPORT_ICON[x.sport] ?? "•"}</span><b>{x.title}</b></div>
+      {stats.length ? <dl className="hm-stats-row">{stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl> : null}
+      {x.details ? <p className="hm-hero-text">{x.details}</p> : rest ? <p className="hm-hero-text">Recovery is part of the plan. Easy walking, stretching and sleep all count.</p> : null}
+      {x.indoor_ride && !done ? <ZwiftRide session={x} ftp={coachProfileAndPlan().profile?.ftp_w} /> : null}
+      {others.length ? <p className="hm-hero-text">Also today: {others.map((o) => [o.title, mainAmount(o)].filter(Boolean).join(" ")).join(", ")}.</p> : null}
+      {rest ? null : done === "garmin" ? (
+        <p className="hm-done yes">Synced from Garmin. Nice work!</p>
+      ) : done === "plan" ? (
+        <p className="hm-done yes">Nice work! <button type="button" className="link-btn" onClick={() => onDone(false)}>Not done yet?</button></p>
+      ) : (
+        <div className="hm-hero-acts">
+          {action && <ActionButton action={action} leg={x.sport === "brick"} />}
+          <button type="button" className={action ? "secondary" : "primary"} onClick={() => onDone(true)}>Mark as done</button>
+        </div>
       )}
-      {!done && action && <RouteButton action={action} />}
     </div>
   );
+}
+
+function PlanWeekButton({ secondary = false }: { secondary?: boolean }) {
+  const engine = getCoachEngine();
+  return <button type="button" className={secondary ? "secondary" : "primary"} disabled={!!engine.busy} onClick={() => { engine.setOpen(true); engine.planTraining(); }}>Plan my training</button>;
 }
 
 /**
@@ -183,14 +218,14 @@ function OwnWorkouts() {
   );
 }
 
-function RouteButton({ action }: { action: RouteAction | PoolAction }) {
-  if (action.kind === "pools") {
-    return <button type="button" className="secondary hm-act" onClick={() => getService("planner")?.showPools()}>Find a pool</button>;
-  }
+/** The workout's main button. */
+function ActionButton({ action, leg = false }: { action: RouteAction | PoolAction | GymAction; leg?: boolean }) {
+  const planner = () => getService("planner");
+  if (action.kind === "pools") return <button type="button" className="primary" onClick={() => planner()?.showPools()}>Find a pool</button>;
+  if (action.kind === "gyms") return <button type="button" className="primary" onClick={() => planner()?.showGyms()}>Find a gym</button>;
   return (
-    <button type="button" className="secondary hm-act" onClick={() => getService("planner")?.buildRoute(action.mode, action.km, action.gain)}>
-      Plan this route
-      <span className="hm-act-sub">{action.km} km{action.gain ? ` · ↑${action.gain} m` : ""}</span>
+    <button type="button" className="primary" onClick={() => planner()?.buildRoute(action.mode, action.km, action.gain)}>
+      {leg ? `Plan the ${action.mode}` : "Plan this route"} <span className="hm-act-sub">{action.km} km{action.gain ? ` · ↑${action.gain} m` : ""}</span>
     </button>
   );
 }

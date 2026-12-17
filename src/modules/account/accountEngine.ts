@@ -35,7 +35,8 @@ export interface SyncData {
 }
 
 /** A plan cleared here that the account hasn't saved yet. */
-interface PendingClear { uid: string; at: number }
+interface Cleared { at: number; /** The weekly plans (missing in older saves: true). */ plan?: boolean; /** The race, its goal and the season plan. */ race?: boolean }
+interface PendingClear extends Cleared { uid: string }
 
 const errCode = (err: unknown): string | undefined =>
   err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : undefined;
@@ -85,7 +86,7 @@ export class AccountEngine {
   /** Firebase has said whether someone is signed in (it takes a moment after the page opens). */
   private authKnown = false;
   /** When the plan was cleared before `authKnown`: whose plan it was isn't known yet. */
-  private clearedBeforeAuth: number | null = null;
+  private clearedBeforeAuth: Cleared | null = null;
   private readonly dirty = new Set<"user" | "chat">();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private tgPoll: ReturnType<typeof setInterval> | undefined;
@@ -144,7 +145,7 @@ export class AccountEngine {
   private async onUser(u: User | null): Promise<void> {
     this.user = u;
     this.authKnown = true;
-    if (u && this.clearedBeforeAuth != null) this.setPendingClear({ uid: u.uid, at: this.clearedBeforeAuth });
+    if (u && this.clearedBeforeAuth) this.setPendingClear({ ...this.clearedBeforeAuth, uid: u.uid });
     this.clearedBeforeAuth = null;
     this.ready = false;
     clearTimeout(this.timer);
@@ -171,10 +172,13 @@ export class AccountEngine {
         await waitForService("conditions", 2000);
         // Read after the waits above, so a clear made meanwhile counts too.
         const cleared = this.pendingClear();
-        const dropPlan = !!cleared && L.planWeeks(d.plan).length > 0 && cleared.at > millis(d.updatedAt);
-        if (cleared && !dropPlan) this.setPendingClear(null); // already gone, or the account has a newer plan
-        this.applyData({ profile: d.profile, plan: dropPlan ? L.composePlan([], d.plan?.season, todaySG()) : d.plan, home: d.home, chat });
-        if (dropPlan) this.dirty.add("user");
+        const newer = !!cleared && cleared.at > millis(d.updatedAt);
+        const dropPlan = newer && cleared.plan !== false && L.planWeeks(d.plan).length > 0;
+        const dropRace = newer && !!cleared.race && (L.hasRace(d.profile) || !!d.plan?.season);
+        if (cleared && !dropPlan && !dropRace) this.setPendingClear(null); // already gone, or the account has something newer
+        const plan = dropPlan || dropRace ? L.composePlan(dropPlan ? [] : L.planWeeks(d.plan), dropRace ? null : d.plan?.season, todaySG()) : d.plan;
+        this.applyData({ profile: dropRace ? L.withoutRace(d.profile) : d.profile, plan, home: d.home, chat });
+        if (dropPlan || dropRace) this.dirty.add("user");
       }
       this.ready = true;
       this.lastSync = new Date();
@@ -262,9 +266,11 @@ export class AccountEngine {
   }
 
   // ---------- A cleared training plan ----------
-  planCleared(): void {
-    if (this.user) this.setPendingClear({ uid: this.user.uid, at: Date.now() });
-    else if (!this.authKnown) this.clearedBeforeAuth = Date.now();
+  planCleared({ plan = true, race = false }: { plan?: boolean; race?: boolean } = {}): void {
+    const was = this.user ? this.pendingClear() : this.clearedBeforeAuth; // two clears in a row add up
+    const now: Cleared = { at: Date.now(), plan: plan || (!!was && was.plan !== false), race: race || !!was?.race };
+    if (this.user) this.setPendingClear({ ...now, uid: this.user.uid });
+    else if (!this.authKnown) this.clearedBeforeAuth = now;
   }
   /** The signed-in user's unsaved clear. Another account's is ignored. */
   private pendingClear(): PendingClear | null {
@@ -441,7 +447,7 @@ export class AccountEngine {
   service(): AccountService {
     return {
       changed: (kind) => this.changed(kind),
-      planCleared: () => this.planCleared(),
+      planCleared: (what) => this.planCleared(what),
       refresh: () => this.refresh(),
       open: () => this.openDialog(),
       getIdToken: (forceRefresh) => this.getIdToken(forceRefresh),

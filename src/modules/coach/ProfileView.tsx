@@ -8,10 +8,11 @@ import type { Methodology, RaceType } from "../../lib/index.ts";
 import type { CoachEngine, Race } from "./coachEngine.ts";
 import { todaySG } from "./appContext.ts";
 import { EXPERIENCE_LABEL, METHOD_ABOUT, METHOD_LABEL, PHASE_LABEL, RACE_GROUPS, RACE_LABEL, SWIM_LABEL, raceDay, sgDate, shortDay } from "./labels.ts";
-import { RACE_FILTER_LABEL, raceCourseFields, raceFields, raceInFilter } from "./races.ts";
+import { RACE_FILTER_LABEL, raceCourseFields, raceFields } from "./races.ts";
 import type { RaceFilter } from "./races.ts";
 import { PlanCard, WeekList } from "./PlanCard.tsx";
-import { ClearPlan } from "./ClearPlan.tsx";
+import { WhereYouTrain } from "./WhereYouTrain.tsx";
+import { ClearPlan, RemoveRace } from "./ClearPlan.tsx";
 import { SeasonCard } from "./SeasonCard.tsx";
 import { RaceList } from "./RaceList.tsx";
 
@@ -33,8 +34,8 @@ export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: b
       {hidden ? null : (
         <>
           <section className="pf-race">
-            <p className="pf-eyebrow">{p.name ? `${p.name} is training for` : "Training for"}</p>
-            <h3>{p.race_name || raceType || "No race set yet"}</h3>
+            <p className="pf-eyebrow">{!L.hasRace(p) ? "Your race" : p.name ? `${p.name} is training for` : "Training for"}</p>
+            <h3>{p.race_name || (p.race_type !== "none" && raceType) || (L.hasRace(p) ? "Your goal" : "No race set")}</h3>
             <p className="pf-sub">{[raceDate, p.race_name && raceType].filter(Boolean).join(" · ")}</p>
             {ph ? (
               <p className="pf-count">
@@ -49,7 +50,10 @@ export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: b
             ) : null}
             {p.goal ? <p className="pf-goal">🎯 {p.goal}</p> : null}
             {p.methodology ? <p className="pf-goal">📈 {METHOD_LABEL[p.methodology]}</p> : null}
+            {L.hasRace(p) ? <RemoveRace engine={engine} /> : <p className="pf-sub">Pick one under About you, or train without a race.</p>}
           </section>
+
+          <WhereYouTrain engine={engine} />
 
           <SeasonCard engine={engine} />
 
@@ -63,12 +67,13 @@ export function ProfileView({ engine, hidden }: { engine: CoachEngine; hidden: b
               <ClearPlan engine={engine} title={plan.title} />
               <PlanCard engine={engine} plan={plan} source="current" />
               <WeekList engine={engine} current={plan} />
+              <button type="button" className="secondary pf-ask" disabled={!!engine.busy} onClick={() => engine.planTraining()}>Plan my next week</button>
             </section>
           ) : (
             <section className="pf-section">
               <div className="pf-head"><h3>Training plan</h3></div>
-              <p className="pf-empty">No plan yet. The coach will put your week here.</p>
-              <button type="button" className="primary pf-ask" data-ask="Plan my training week" onClick={() => engine.ask("Plan my training week")}>Ask the coach for a plan</button>
+              <p className="pf-empty">{p.race_date && !engine.season ? "No plan yet. The coach maps out the weeks to your race, then plans your first week day by day." : "No plan yet. The coach plans your week day by day."}</p>
+              <button type="button" className="primary pf-ask" disabled={!!engine.busy} onClick={() => engine.planTraining()}>Plan my training</button>
             </section>
           )}
 
@@ -126,7 +131,7 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
       experience: val("experience"), weekly_hours: numOrClear("weekly_hours"), long_ride_km: numOrClear("long_ride_km"),
       long_run_km: numOrClear("long_run_km"), swim_level: val("swim_level"), rest_day: val("rest_day"), long_days: f.getAll("long_days"),
       ftp_w: numOrClear("ftp_w"), run_threshold_pace: val("run_threshold_pace"), swim_css_per_100m: val("swim_css_per_100m"),
-      max_hr: numOrClear("max_hr"), indoor_trainer: f.get("indoor_trainer") === "on", injuries: val("injuries"), notes: val("notes"),
+      max_hr: numOrClear("max_hr"), injuries: val("injuries"), notes: val("notes"),
     });
   };
 
@@ -202,7 +207,6 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
         <Field id="run_threshold_pace" label="Run threshold pace" hint="min:sec per km"><input id="pf-run_threshold_pace" name="run_threshold_pace" defaultValue={p.run_threshold_pace ?? ""} inputMode="numeric" placeholder="5:00" /></Field>
         <Field id="swim_css_per_100m" label="Swim CSS pace" hint="min:sec per 100 m"><input id="pf-swim_css_per_100m" name="swim_css_per_100m" defaultValue={p.swim_css_per_100m ?? ""} inputMode="numeric" placeholder="1:55" /></Field>
         <Field id="max_hr" label="Max heart rate (bpm)">{num("max_hr", 120, 230)}</Field>
-        <div className="pf-field pf-wide"><label className="pf-check"><input type="checkbox" name="indoor_trainer" defaultChecked={!!p.indoor_trainer} /> I have an indoor bike trainer</label></div>
       </fieldset>
       <fieldset>
         <legend>Health and notes</legend>
@@ -210,49 +214,24 @@ function ProfileForm({ engine }: { engine: CoachEngine }) {
         <div className="pf-field pf-wide"><label htmlFor="pf-notes">Anything else the coach should know</label><textarea id="pf-notes" name="notes" rows={2} maxLength={400} defaultValue={p.notes || ""} /></div>
       </fieldset>
       <div className="pf-save"><button type="submit" className="primary">Save profile</button><span className="pf-msg" role="status">{engine.profileMsg}</span></div>
+
     </form>
   );
 }
 
-const DEFAULT_RACE_NOTE = "Upcoming races, refreshed daily. Or type your race below.";
+const DEFAULT_RACE_NOTE = "Search or scroll the list, then tap your race. Or type it in below.";
 
-/** Find your race: searches the coach Worker's /races list and fills in the race fields. */
-/** Short sport tag shown under a listed race (triathlon and unknown sports show none). */
-const SPORT_TAG: Record<string, string> = { duathlon: "Duathlon", aquathlon: "Aquathlon", run: "Running", ride: "Cycling", swim: "Swim" };
-
+/** Find your race: the search box filters the Upcoming races list under it, and picking one fills in the race fields. */
 function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef: RefObject<HTMLFormElement | null>; onPick: (type: "" | RaceType) => void }) {
   const [query, setQuery] = useState("");
+  // The picked race's name stays in the box, but doesn't filter the list down to just that race.
+  const [picked, setPicked] = useState("");
   const [filter, setFilter] = useState<RaceFilter>("all");
-  const [matches, setMatches] = useState<Race[]>([]);
-  const [active, setActive] = useState(-1);
   const [note, setNote] = useState(DEFAULT_RACE_NOTE);
-  const seq = useRef(0);
 
-  async function search(q: string, sport: RaceFilter) {
-    const mine = ++seq.current;
-    try {
-      const all = await engine.loadRaces();
-      if (mine !== seq.current) return;
-      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-      const pool = all.filter((r) => raceInFilter(r, sport));
-      const found = pool.filter((r) => words.every((w) => `${r.name} ${r.location} ${r.sport}`.toLowerCase().includes(w))).slice(0, 8);
-      setMatches(found);
-      setActive(-1);
-      setNote(all.length
-        ? (found.length || !q
-          ? (pool.length ? `${pool.length} upcoming ${sport === "all" ? "" : `${RACE_FILTER_LABEL[sport].toLowerCase()} `}races, refreshed daily. Or type your race below.` : "No races of this kind listed yet. Type your race below.")
-          : "No match. Type your race below instead.")
-        : "No upcoming races listed yet. Type your race below.");
-    } catch (err) {
-      if (mine !== seq.current) return;
-      setMatches([]);
-      setNote(`Race list unavailable (${err instanceof Error ? err.message : String(err)}). Type your race below.`);
-    }
-  }
-
-  function choose(r: Race | undefined) {
+  function choose(r: Race) {
     const form = formRef.current;
-    if (!form || !r) return;
+    if (!form) return;
     const set = (name: string, value: string) => {
       const el = form.elements.namedItem(name);
       if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) el.value = value;
@@ -272,18 +251,14 @@ function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef:
     const c = raceCourseFields(r);
     if (c.race_course || !sameRace) set("race_course", c.race_course);
     if (c.race_bike_elevation_m !== "" || !sameRace) set("race_bike_elevation_m", String(c.race_bike_elevation_m));
-    seq.current++;
-    setQuery("");
-    setMatches([]);
+    setQuery(r.name);
+    setPicked(r.name);
     setNote(`Picked ${r.name} on ${raceDay(r.date)}.${f.race_type ? "" : " Choose its race type (and distance) below."} Press Save profile to keep it.`);
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (!matches.length) return;
-    if (e.key === "ArrowDown") { setActive(Math.min(matches.length - 1, active + 1)); e.preventDefault(); }
-    else if (e.key === "ArrowUp") { setActive(Math.max(0, active - 1)); e.preventDefault(); }
-    else if (e.key === "Enter") { e.preventDefault(); choose(matches[Math.max(0, active)]); }
-    else if (e.key === "Escape") { setMatches([]); }
+    if (e.key === "Enter") e.preventDefault(); // don't submit the profile form
+    else if (e.key === "Escape" && query) { setQuery(""); e.stopPropagation(); } // clear it, don't close the coach
   };
 
   return (
@@ -292,32 +267,19 @@ function RacePicker({ engine, formRef, onPick }: { engine: CoachEngine; formRef:
         <label htmlFor="pf-race-find">Find your race</label>
         <select
           id="pf-race-sport" aria-label="Race sport" value={filter} style={{ width: "auto", padding: "1px 4px", fontSize: "12px" }}
-          onChange={(e) => { const v = e.target.value as RaceFilter; setFilter(v); void search(query.trim(), v); }}
+          onChange={(e) => setFilter(e.target.value as RaceFilter)}
         >
           {(Object.keys(RACE_FILTER_LABEL) as RaceFilter[]).map((k) => <option value={k} key={k}>{RACE_FILTER_LABEL[k]}</option>)}
         </select>
       </div>
       <input
         id="pf-race-find" type="search" autoComplete="off" placeholder="Search upcoming races…"
-        role="combobox" aria-expanded={matches.length ? "true" : "false"} aria-controls="pf-race-list"
-        value={query}
-        onChange={(e) => { setQuery(e.target.value); void search(e.target.value.trim(), filter); }}
-        onFocus={(e) => { if (!e.target.value) void search("", filter); }}
+        value={query} onChange={(e) => setQuery(e.target.value)}
+        onFocus={(e) => { if (query && query === picked) e.target.select(); }} // type to search again
         onKeyDown={onKeyDown}
       />
-      <ul className="suggest" id="pf-race-list" role="listbox" hidden={!matches.length} style={{ top: "auto" }}>
-        {matches.map((r, i) => (
-          <li
-            role="option" key={`${r.name}-${r.date}-${i}`} aria-selected={i === active ? "true" : "false"}
-            onMouseDown={(e) => { e.preventDefault(); choose(r); }}
-          >
-            {r.name}
-            <small>{[raceDay(r.date), r.location, SPORT_TAG[r.sport || ""] || ""].filter(Boolean).join(" · ")}</small>
-          </li>
-        ))}
-      </ul>
-      <small id="pf-race-note">{note}</small>
-      <RaceList engine={engine} sport={filter} query={query.trim()} onChoose={choose} />
+      <small id="pf-race-note" role="status">{note}</small>
+      <RaceList engine={engine} sport={filter} query={query === picked ? "" : query.trim()} onChoose={choose} />
     </div>
   );
 }

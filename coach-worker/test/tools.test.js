@@ -43,3 +43,18 @@ test("rides go up to 200 km", () => {
   const s = TOOLS.find((x) => x.function.name === "save_week_plan").function.parameters.properties.sessions.items.properties;
   assert.match(s.distance_km.description, /200 km/);
 });
+
+test("the system prompt spells out weekdays in Singapore time", async () => {
+  const { buildSystemPrompt } = await import("../src/prompt.js");
+  const text = buildSystemPrompt(new Date("2026-12-17T17:00:00Z")); // already Friday the 18th in Singapore
+  assert.match(text, /2026-12-18 Fri, 2026-12-19 Sat, 2026-12-20 Sun/);
+  assert.doesNotMatch(text, /2026-12-17 Thu/);
+});
+
+test("rides and runs can be indoors, with a preference for each", () => {
+  assert.deepEqual(profile.ride_setting.enum, ["outdoor", "indoor", ""]);
+  assert.deepEqual(profile.run_setting.enum, ["outdoor", "indoor", ""]);
+  const s = TOOLS.find((x) => x.function.name === "update_plan_sessions").function.parameters.properties.sessions.items.properties;
+  assert.equal(s.indoor_ride.type, "boolean");
+  assert.equal(s.indoor_run.type, "boolean");
+});

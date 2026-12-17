@@ -152,7 +152,7 @@ export function createMap(container: HTMLElement, h: MapHandlers): MapboxMap | n
     maxBounds: MAP_BOUNDS,
   });
   map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-left");
-  map.addControl(new mapboxgl.ScaleControl({ unit: "metric" }), "bottom-right");
+  map.addControl(new mapboxgl.ScaleControl({ unit: "metric", maxWidth: window.innerWidth <= 760 ? 56 : 90 }), "bottom-right");
 
   map.on("style.load", () => { addLayers(map); h.onStyleLoad(); });
 

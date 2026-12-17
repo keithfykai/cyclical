@@ -66,9 +66,9 @@ describe("a cleared plan and the account", () => {
     expect(store.has(KEY)).toBe(false);
   });
 
-  it("stays cleared when cleared during the first sync, keeping the season plan", async () => {
+  it("stays cleared, race and season included, when cleared during the first sync", async () => {
     const season = { title: "To race day", phases: [] };
-    const c = cloud({ profile: { name: "Cloud" }, plan: { ...week(), season }, updatedAt: at(1) });
+    const c = cloud({ profile: { name: "Cloud", race_name: "Old Half", race_date: "2027-03-21", goal: "Sub 2", ride_setting: "indoor" }, plan: { ...week(), season }, updatedAt: at(1) });
     let open!: () => void;
     c.gate = new Promise((r) => { open = r; });
     const p = page(c);
@@ -77,9 +77,10 @@ describe("a cleared plan and the account", () => {
     open();
     await syncing;
     expect(p.coach.weeks).toEqual([]);
-    expect(p.coach.season).toEqual(season);
-    expect(p.coach.s.profile).toEqual({ name: "Cloud" });
-    expect(planOf(c)).toMatchObject({ sessions: [], season });
+    expect(p.coach.season).toBeNull();
+    expect(p.coach.s.profile).toEqual({ name: "Cloud", ride_setting: "indoor" });
+    expect(planOf(c)).toBeNull();
+    expect(c.docs["users/u1"].profile).toEqual({ name: "Cloud", ride_setting: "indoor" });
     expect(store.has(KEY)).toBe(false);
   });
 
@@ -118,6 +119,33 @@ describe("a cleared plan and the account", () => {
     c.writeFails = false;
     await page(c).signIn("u1");
     expect(planOf(c)).toBeNull();
+  });
+
+  it("removes only the race when there's no plan, even if syncing had failed", async () => {
+    const c = cloud({ profile: { name: "Ann", race_name: "Old Half", goal: "Sub 2" }, plan: null, updatedAt: at(1) });
+    c.offline = true;
+    const p = page(c, null);
+    p.coach.s.profile = { name: "Ann", race_name: "Old Half", goal: "Sub 2" };
+    await p.signIn("u1");
+    p.coach.removeRace();
+    expect(p.coach.s.profile).toEqual({ name: "Ann" });
+    c.offline = false;
+    const next = page(c, null);
+    await next.signIn("u1");
+    expect(next.coach.s.profile).toEqual({ name: "Ann" });
+    expect(c.docs["users/u1"].profile).toEqual({ name: "Ann" });
+    expect(store.has(KEY)).toBe(false);
+  });
+
+  it("keeps the weekly plan when only the race is removed", async () => {
+    const c = cloud({ profile: { race_name: "Old Half" }, plan: week(), updatedAt: at(1) });
+    const p = page(c);
+    await p.signIn("u1");
+    p.coach.removeRace();
+    await p.account.flush();
+    expect(p.coach.weeks).toHaveLength(1);
+    expect(planOf(c)?.sessions).toHaveLength(3);
+    expect(p.coach.s.profile).toBeNull();
   });
 
   it("never removes a newer plan saved from another device", async () => {
