@@ -349,7 +349,7 @@ export const plannerService: PlannerService = {
     expandSection("poolsCard");
     afterRender(() => document.getElementById("poolsCard")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   },
-  showGyms() { setGymPanel(true); },
+  showGyms() { openView("routes"); setGymPanel(true); },
   facilities,
   directions,
   analyse,

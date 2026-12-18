@@ -23,6 +23,10 @@ import { buildCoachSummary } from "./coachSummary.ts";
 import { coachProfileAndPlan, todaySg } from "./coachData.ts";
 import { ActivitiesFeed, GarminPrompt } from "./ActivitiesFeed.tsx";
 import { assess, assessmentText } from "../home/assessment.ts";
+import { HealthCards } from "../home/HealthCards.tsx";
+import { LoadChart } from "../home/LoadChart.tsx";
+import { TrainingCalendar } from "../home/Calendar.tsx";
+import { openActivity } from "./openActivity.ts";
 import { activitiesByDate, isSessionDone } from "../home/calendar.ts";
 import { getCoachEngine } from "../coach/coachEngine.ts";
 import { autoAdapt } from "./autoAdapt.ts";
@@ -124,6 +128,13 @@ export function Training() {
       <ActivitiesFeed />
     </InSlot>
     <InSlot name="training.panel">
+      {connected ? (
+        <div className="tr-grid">
+          <HealthCards />
+          <LoadChart />
+          <TrainingCalendar onOpenActivity={openActivity} />
+        </div>
+      ) : null}
       <Card collapseKey="trainingCard" id="trainingCard" headingId="h-training" title="Training" step="📈" stepIcon meta={connected ? "Garmin" : undefined}>
         {connected ? (
           <>
@@ -289,7 +300,7 @@ function Dashboard({ activities, wellness }: { activities: TrainingActivity[]; w
 
       <Predictions activities={activities} now={now} />
 
-      <p className="hint">Every ride, run and swim, with splits and maps, is under <button type="button" className="link-btn" onClick={() => openView("activities")}>Activities</button>.</p>
+      <p className="hint">Every ride, run and swim, with splits and maps, is on the <button type="button" className="link-btn" onClick={() => openView("activities")}>Dashboard</button>.</p>
 
       {prs.length > 0 && (
         <div className="tr-section">

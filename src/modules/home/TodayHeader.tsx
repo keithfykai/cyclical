@@ -4,7 +4,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { getService, useAppState } from "../../app/store.ts";
 import { MODES, SG_CENTRE } from "../../app/constants.ts";
-import type { Readiness } from "../../app/types.ts";
 import * as L from "../../lib/index.ts";
 import { allPlanSessions } from "../../lib/coach.ts";
 import type { PlanSession } from "../../lib/coach.ts";
@@ -26,7 +25,6 @@ const SPORT_ICON: Record<string, string> = { ride: "🚴", run: "🏃", swim: "�
 const TIME_LABEL: Record<string, string> = { early_morning: "Early morning", morning: "Morning", evening: "Evening", any: "" };
 
 export function TodayHeader() {
-  const readiness = useAppState((s) => s.garmin.readiness);
   const connected = useAppState((s) => s.garmin.connected);
   const plan = useCoachPlan();
   const storeMode = useAppState((s) => s.mode);
@@ -41,7 +39,7 @@ export function TodayHeader() {
 
   return (
     <Card
-      collapseKey="todayCard" id="todayCard" className="hm-hero-card" headingId="h-today" title="Today’s workout" step="☀️" stepIcon
+      collapseKey="todayCard" id="todayCard" className="hm-hero-card dash-today" headingId="h-today" title="Today’s workout" step="☀️" stepIcon
       meta={collapsed && session ? session.title : todayMeta()} // still says what's on when collapsed
     >
       <div className="hm-today">
@@ -73,7 +71,6 @@ export function TodayHeader() {
         </div>
       </div>
       {connected && plan && <OwnWorkouts />}
-      <ReadinessRing readiness={readiness} connected={connected} />
       <ConditionsStrip />
     </Card>
   );
@@ -87,35 +84,6 @@ function prefersIndoor(mode: string): boolean {
 
 function todayMeta(): string {
   return new Date().toLocaleDateString("en-SG", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Singapore" });
-}
-
-// ─── Readiness ring ─────────────────────────────────────────────────────────
-
-function ReadinessRing({ readiness, connected }: { readiness: Readiness | null; connected: boolean }) {
-  const score = typeof readiness?.score === "number" && Number.isFinite(readiness.score) ? Math.round(readiness.score) : null;
-  const r = 30, c = 2 * Math.PI * r;
-  const frac = score != null ? Math.max(0, Math.min(100, score)) / 100 : 0;
-  const level = readiness && readiness.level !== "unknown" ? (readiness.label ?? "").replace(/\s*·.*$/, "") || null : null;
-  return (
-    <div className="hm-ready">
-      <svg viewBox="0 0 72 72" className="hm-ring" role="img" aria-label={score != null ? `Readiness ${score} of 100, ${level ?? ""}` : "Readiness: no data"}>
-        <title>{score != null ? `Readiness ${score} of 100` : "Readiness: no data"}</title>
-        <circle cx={36} cy={36} r={r} className="hm-ring-bg" />
-        {score != null && (
-          <circle cx={36} cy={36} r={r} className="hm-ring-fg" style={{ stroke: readiness?.color }}
-            strokeDasharray={`${(frac * c).toFixed(1)} ${c.toFixed(1)}`} transform="rotate(-90 36 36)" />
-        )}
-        <text x={36} y={41} textAnchor="middle" className="hm-ring-num">{score ?? "–"}</text>
-      </svg>
-      <div className="hm-ready-text">
-        <b>{level ? `Readiness: ${level}` : "Readiness"}</b>
-        <span className="hint">
-          {readiness ? readiness.advice : connected ? "Wear your watch overnight and sync to see recovery." : "Connect Garmin in your profile to see recovery."}
-        </span>
-        {!connected && <button type="button" className="link-btn" onClick={() => getService("account")?.open()}>Open profile</button>}
-      </div>
-    </div>
-  );
 }
 
 // ─── Today's session ────────────────────────────────────────────────────────
@@ -153,7 +121,7 @@ function SessionBlock({ session: x, others, done, onDone, fallback }: {
       <span className="hm-eyebrow">{done ? "✓ Done for today" : rest ? "Rest day" : where || "From your plan"}</span>
       <div className="hm-hero-title"><span className="hm-hero-icon" aria-hidden="true">{SPORT_ICON[x.sport] ?? "•"}</span><b>{x.title}</b></div>
       {stats.length ? <dl className="hm-stats-row">{stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl> : null}
-      {x.details ? <p className="hm-hero-text">{x.details}</p> : rest ? <p className="hm-hero-text">Recovery is part of the plan. Easy walking, stretching and sleep all count.</p> : null}
+      {x.details ? <details className="hm-how"><summary>How to do it</summary><p className="hm-hero-text">{x.details}</p></details> : rest ? <p className="hm-hero-text">Recovery is part of the plan. Easy walking, stretching and sleep all count.</p> : null}
       {x.indoor_ride && !done ? <ZwiftRide session={x} ftp={coachProfileAndPlan().profile?.ftp_w} /> : null}
       {others.length ? <p className="hm-hero-text">Also today: {others.map((o) => [o.title, mainAmount(o)].filter(Boolean).join(" ")).join(", ")}.</p> : null}
       {rest ? null : done === "garmin" ? (

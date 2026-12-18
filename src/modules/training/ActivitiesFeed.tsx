@@ -1,4 +1,5 @@
-// The app's default view: your latest Garmin rides, runs and swims (after run_bro's dashboard and
+// The Dashboard (the app's default view): race training status, then today's workout, the race and
+// this week, the training score, health, load and the calendar in columns, and your latest Garmin rides, runs and swims (after run_bro's dashboard and
 // activities tab, generalised for triathlon). This week's totals per sport, a sport filter, and a
 // card per activity; tapping one shows its splits and draws its GPS track on the map.
 // Garmin is a signed-in feature: signed out, this asks you to sign in; signed in without a key, it
@@ -13,18 +14,17 @@ import { formatDuration, formatPace, sportOf, startOfWeek } from "./analytics.ts
 import { syncGarmin } from "./garminSync.ts";
 import { useTrainingData } from "./hooks.ts";
 import { TodayHeader } from "../home/TodayHeader.tsx";
-import { RaceWeek } from "../home/RaceWeek.tsx";
-import { Progress } from "../home/Progress.tsx";
-import { HealthCards } from "../home/HealthCards.tsx";
-import { LoadChart } from "../home/LoadChart.tsx";
-import { TrainingCalendar } from "../home/Calendar.tsx";
+import { DashboardTop } from "../home/Dashboard.tsx";
+import { openView } from "../../app/views.ts";
+import { onOpenActivity } from "./openActivity.ts";
 
 type Filter = "all" | "run" | "ride" | "swim";
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" }, { key: "run", label: "Run" }, { key: "ride", label: "Ride" }, { key: "swim", label: "Swim" },
 ];
 const SPORT_ICON: Record<string, string> = { ride: "🚴", run: "🏃", swim: "🏊", strength: "🏋️", other: "•" };
-/** Activities shown at first, and how many more each "Show more" adds. */
+/** Activities shown at first on the Dashboard, and how many more each "Show more" adds. */
+const FIRST = 3;
 const PAGE = 10;
 
 /** What to show instead of Garmin data: sign in first, then add the key in the profile. */
@@ -53,55 +53,50 @@ export function ActivitiesFeed() {
   const error = useAppState((s) => s.garmin.error);
   const { activities, detailIds, detailsPending, progress } = useTrainingData();
   const [filter, setFilter] = useState<Filter>("all");
-  const [shown, setShown] = useState(PAGE);
+  const [shown, setShown] = useState(FIRST);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const sorted = useMemo(() => [...activities].sort((a, b) => b.startTime - a.startTime), [activities]);
   const list = useMemo(() => (filter === "all" ? sorted : sorted.filter((a) => sportOf(a.type) === filter)), [sorted, filter]);
   const withDetails = useMemo(() => new Set(detailIds), [detailIds]);
 
-  /** From the calendar: show that activity in the list, opened, and scroll to it. */
+  /** From the calendar (on the Training tab): show that activity here, opened, and scroll to it. */
   const openFromCalendar = (id: string) => {
     const i = sorted.findIndex((a) => a.id === id);
     if (i < 0) return;
+    openView("activities");
     setFilter("all");
-    setShown((n) => Math.max(n, i + 1));
+    setShown((n) => Math.max(n, i + 1, PAGE));
     setOpenId(id);
-    setTimeout(() => document.getElementById(`feed-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    setTimeout(() => document.getElementById(`feed-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   };
+  useEffect(() => onOpenActivity(openFromCalendar));
 
   // The home page: Today (works without Garmin: the coach's plan and the weather), then the Garmin
   // dashboard (health, load, calendar) and the activity list once Garmin is connected.
   if (!connected) {
     return (
-      <>
-        <TodayHeader />
-        <RaceWeek />
-        <Progress />
+      <div className="dash">
+        <DashboardTop today={<TodayHeader />} />
         <Card collapseKey="activitiesCard" id="activitiesCard" headingId="h-activities" title="Your activities" step="🏅" stepIcon>
           <GarminPrompt what="health, training load, calendar and latest rides, runs and swims" />
         </Card>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
-      <TodayHeader />
-      <RaceWeek />
-      <Progress />
-      <HealthCards />
-      <LoadChart />
-      <TrainingCalendar onOpenActivity={openFromCalendar} />
+    <div className="dash">
+      <DashboardTop today={<TodayHeader />} />
       <Card
-        collapseKey="activitiesCard" id="activitiesCard" headingId="h-activities" title="Your activities" step="🏅" stepIcon
+        collapseKey="activitiesCard" id="activitiesCard" headingId="h-activities" title="Latest workouts" step="🏅" stepIcon
         meta={syncing ? "Syncing…" : lastSync ? `Synced ${new Date(lastSync).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })}` : undefined}
       >
-        <ThisWeek activities={activities} />
-        <div className="feed-bar">
+        {shown > FIRST ? <ThisWeek activities={activities} /> : null}
+        <div className="feed-bar" hidden={shown <= FIRST}>
           <div className="tr-tabs" role="group" aria-label="Sport">
             {FILTERS.map((f) => (
-              <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => { setFilter(f.key); setShown(PAGE); }}>{f.label}</button>
+              <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => { setFilter(f.key); setShown(Math.max(shown, PAGE)); }}>{f.label}</button>
             ))}
           </div>
           <button type="button" className="link-btn" onClick={() => void syncGarmin()} disabled={syncing}>
@@ -124,17 +119,15 @@ export function ActivitiesFeed() {
         )}
         {list.length > shown && (
           <div className="feed-more">
-            <button type="button" className="secondary" onClick={() => setShown(shown + PAGE)}>
-              Show {Math.min(PAGE, list.length - shown)} more
+            <button type="button" className="secondary" onClick={() => setShown(shown <= FIRST ? PAGE : shown + PAGE)}>
+              {shown <= FIRST ? "See all workouts" : `Show ${Math.min(PAGE, list.length - shown)} more`}
             </button>
-            <button type="button" className="link-btn" onClick={() => setShown(list.length)}>Show all ({list.length})</button>
+            {shown > FIRST ? <button type="button" className="link-btn" onClick={() => setShown(list.length)}>Show all ({list.length})</button> : null}
           </div>
         )}
-        {list.length > 0 && (
-          <p className="hint">Showing {Math.min(shown, list.length)} of {list.length}.</p>
-        )}
+        {list.length > 0 && shown > FIRST && <p className="hint">Showing {Math.min(shown, list.length)} of {list.length}.</p>}
       </Card>
-    </>
+    </div>
   );
 }
 
@@ -203,7 +196,7 @@ function ActivityCard({ a, hasDetails, open, onToggle }: { a: TrainingActivity; 
     [sport === "ride" ? "Speed" : "Pace", rateText(a)],
     ["Avg HR", a.avgHeartRate ? `${a.avgHeartRate} bpm` : ""],
     ["Climb", sport !== "swim" && a.elevationGain ? `${a.elevationGain} m` : ""],
-    ["Load", a.trainingLoad ? String(a.trainingLoad) : ""],
+    ["Load", a.trainingLoad ? String(Math.round(a.trainingLoad)) : ""],
   ];
   return (
     <button type="button" className={`feed-card${open ? " open" : ""}`} aria-expanded={open} onClick={onToggle}>

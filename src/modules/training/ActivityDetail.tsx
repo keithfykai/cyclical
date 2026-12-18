@@ -5,6 +5,7 @@ import { getActivityDetails } from "../../services/garmin/activityDetails.ts";
 import type { ActivityDetails, TrainingActivity } from "../../services/garmin/types.ts";
 import { formatDuration, formatPace, sportOf } from "./analytics.ts";
 import { useTrackLayer } from "./trackLayer.ts";
+import { openView } from "../../app/views.ts";
 
 export function ActivityDetail({ activity, onClose }: { activity: TrainingActivity; onClose: () => void }) {
   const [details, setDetails] = useState<ActivityDetails | null | undefined>(undefined);
@@ -40,10 +41,10 @@ export function ActivityDetail({ activity, onClose }: { activity: TrainingActivi
       ) : (
         <>
           {details.routePoints.length > 1 ? (
-            <label className="tr-check">
-              <input type="checkbox" checked={showTrack} onChange={(e) => setShowTrack(e.target.checked)} />
-              Show the track on the map
-            </label>
+            <div className="tr-check">
+              <button type="button" className="secondary small-btn" onClick={() => { setShowTrack(true); openView("routes"); }}>Show on the map</button>
+              {showTrack ? <button type="button" className="link-btn" onClick={() => setShowTrack(false)}>Hide the track</button> : null}
+            </div>
           ) : (
             <p className="hint">No GPS in this file (indoor, or GPS was off).</p>
           )}

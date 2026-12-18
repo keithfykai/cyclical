@@ -1,0 +1,318 @@
+// The Dashboard, built to be read at a glance (after WHOOP's dials, Garmin's At a Glance tiles and
+// Oura's tap-for-contributors): three rings with one number and one word each, today's workout,
+// the week as dots, what drives the score, a few health tiles and the latest workouts. Details open
+// on tap; the full charts, health panels and calendar are on the Training tab.
+import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import { getService, useAppState } from "../../app/store.ts";
+import { openView } from "../../app/views.ts";
+import * as L from "../../lib/index.ts";
+import type { DailyWellness } from "../../app/types.ts";
+import { getCoachEngine } from "../coach/coachEngine.ts";
+import { raceTarget, sportOf } from "../training/analytics.ts";
+import { coachProfileAndPlan } from "../training/coachData.ts";
+import { useTrainingData } from "../training/hooks.ts";
+import { assess, gapText, goalSeconds, latestEffect, likelyFinish, raceTime, scoreHistory } from "./assessment.ts";
+import type { Part, Tone } from "./assessment.ts";
+import { activitiesByDate, addDays, mondayOf, sessionStatus, sgDate } from "./calendar.ts";
+import { Race } from "./RaceWeek.tsx";
+import { Sparkline } from "./Sparkline.tsx";
+import { useCoachPlan } from "./useCoachPlan.ts";
+import "./progress.css";
+import "./dashboard.css";
+
+type RingKey = "status" | "ready" | "race";
+
+/** Everything the dashboard shows, worked out once per change. */
+function useDash() {
+  const plan = useCoachPlan();
+  const connected = useAppState((s) => s.garmin.connected);
+  const readiness = useAppState((s) => s.garmin.readiness);
+  const wellness = useAppState((s) => s.garmin.wellness);
+  const { activities } = useTrainingData();
+  const profile = coachProfileAndPlan().profile;
+  const [hour, setHour] = useState(() => Math.floor(Date.now() / 3_600_000));
+  useEffect(() => { const t = setInterval(() => setHour(Math.floor(Date.now() / 3_600_000)), 60_000); return () => clearInterval(t); }, []);
+  const key = JSON.stringify([plan, profile]);
+  return useMemo(() => {
+    const now = Date.now(), today = sgDate(now);
+    const input = { activities, sessions: L.allPlanSessions(plan), profile, season: plan?.season ?? null, wellness, connected, now };
+    const target = raceTarget(profile);
+    return {
+      plan, profile, connected, readiness, wellness, activities, today,
+      a: assess(input), effect: latestEffect(input), history: scoreHistory(input),
+      target, phase: L.trainingPhase(target?.date, today),
+      likely: connected ? likelyFinish(target, activities, now) : null, goal: goalSeconds(profile?.goal, target),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` covers plan and profile; `hour` rolls the date
+  }, [activities, wellness, readiness, connected, key, hour]);
+}
+type Dash = ReturnType<typeof useDash>;
+
+// ─── Rings ──────────────────────────────────────────────────────────────────
+
+function Ring({ value, tone, children }: { value: number | null; tone: Tone | null; children: ReactNode }) {
+  const r = 42, c = 2 * Math.PI * r;
+  return (
+    <span className="ring">
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx={50} cy={50} r={r} className="ring-bg" />
+        {value !== null ? <circle cx={50} cy={50} r={r} className={`ring-fg ${tone ? `s-${tone}` : ""}`} strokeDasharray={`${(Math.max(0.02, Math.min(1, value)) * c).toFixed(1)} ${c.toFixed(1)}`} transform="rotate(-90 50 50)" /> : null}
+      </svg>
+      <span className="ring-mid">{children}</span>
+    </span>
+  );
+}
+
+function rings(d: Dash) {
+  const { a, readiness, connected, target, phase, likely, goal } = d;
+  const level = readiness && readiness.level !== "unknown" ? readiness.level : null;
+  const raceDone = phase?.phase === "done";
+  const raceTone: Tone | null = likely && goal ? (likely <= goal ? "good" : likely <= goal * 1.05 ? "ok" : "warn") : null;
+  return [
+    { key: "status" as RingKey, label: "Training", value: a.score === null ? null : a.score / 100, tone: a.tone, big: a.score === null ? "–" : String(a.score), word: a.score === null ? "Not enough yet" : a.verdict },
+    { key: "ready" as RingKey, label: "Readiness", value: level ? (readiness?.score ?? 0) / 100 : null, tone: (level === "ready" ? "good" : level === "moderate" ? "ok" : level ? "warn" : null) as Tone | null, big: level && readiness?.score != null ? String(Math.round(readiness.score)) : "–", word: level ? { ready: "Ready", moderate: "Take it steady", recover: "Recover" }[level] : connected ? "No sleep data" : "Connect Garmin" },
+    target && !raceDone
+      ? { key: "race" as RingKey, label: target.name, value: likely && goal ? Math.min(1, goal / likely) : phase ? Math.max(0.05, 1 - phase.days / 168) : null, tone: raceTone, big: phase ? (phase.days < 14 ? String(phase.days) : String(phase.weeks)) : "–", unit: phase ? (phase.days < 14 ? (phase.days === 1 ? "day" : "days") : "weeks") : "", word: likely ? `${raceTime(likely)}${goal ? (likely <= goal ? " · on goal" : ` · ${gapText(likely - goal)} off`) : " predicted"}` : "to go" }
+      : { key: "race" as RingKey, label: raceDone ? "Race done" : "Your race", value: null, tone: null, big: "+", word: "Pick a race" },
+  ];
+}
+
+const PHASE: Record<string, string> = { base: "Base", build: "Build", peak: "Peak", taper: "Taper", race_week: "Race week" };
+
+function Rings({ d, open, setOpen }: { d: Dash; open: RingKey | null; setOpen: (k: RingKey | null) => void }) {
+  return (
+    <div className="rings" role="group" aria-label="Your training at a glance">
+      {rings(d).map((r) => (
+        <button
+          key={r.key} type="button" className="ring-btn" aria-expanded={open === r.key} aria-controls="ring-detail"
+          onClick={() => setOpen(open === r.key ? null : r.key)}
+        >
+          <Ring value={r.value} tone={r.tone}><b>{r.big}</b>{"unit" in r && r.unit ? <small>{r.unit}</small> : null}</Ring>
+          <span className="ring-text">
+            <span className="ring-label">{r.label}</span>
+            <span className={`ring-word${r.tone ? ` t-${r.tone}` : ""}`}>{r.word}</span>
+            {r.key === "race" && d.phase && PHASE[d.phase.phase] ? <span className="ring-tag">{PHASE[d.phase.phase]} phase</span> : null}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const DETAIL_TITLE: Record<RingKey, string> = { status: "Your training score", ready: "Readiness", race: "Your race" };
+
+function RingDetail({ d, open, close }: { d: Dash; open: RingKey; close: () => void }) {
+  const r = d.readiness;
+  return (
+    <section className="dsec ring-detail span-all" id="ring-detail" aria-label={DETAIL_TITLE[open]}>
+      <div className="dsec-head"><h2>{DETAIL_TITLE[open]}</h2><button type="button" className="link-btn" onClick={close}>Close</button></div>
+      {open === "status" ? (
+        <>
+          <p className="dsec-lead">{d.a.next}</p>
+          {d.effect ? <p className="ring-line">Latest workout: {d.effect.text}{d.effect.change ? <b className={d.effect.change > 0 ? "t-good" : "t-warn"}> {d.effect.change > 0 ? `+${d.effect.change}` : `−${-d.effect.change}`}</b> : null}</p> : null}
+          {d.history.length >= 3 ? <Sparkline values={d.history.map((h) => h.score)} width={300} height={40} label={`Score after each of your last ${d.history.length} workouts`} /> : null}
+          <Parts parts={d.a.parts} openAll />
+          <p className="hint">A guide from your plan and Garmin data, not medical advice.</p>
+        </>
+      ) : open === "ready" ? (
+        <>
+          <p className="dsec-lead">{r && r.level !== "unknown" ? r.advice : d.connected ? "Wear your watch overnight and sync to see your recovery." : "Connect Garmin to see your recovery."}</p>
+          {d.connected ? <button type="button" className="secondary small-btn" onClick={() => openView("training")}>Health details</button> : <button type="button" className="secondary small-btn" onClick={() => getService("account")?.open()}>Connect Garmin</button>}
+        </>
+      ) : <Race />}
+    </section>
+  );
+}
+
+// ─── This week ──────────────────────────────────────────────────────────────
+
+const WEEKDAY = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-SG", { weekday: "short", timeZone: "UTC" });
+/** "16 km", "1800 m" or "45 min" */
+const amount = (s: L.PlanSession) => s.sport === "brick" && (s.ride_km || s.run_km) ? `${[s.ride_km, s.run_km].filter(Boolean).join(" + ")} km` : s.distance_km ? `${s.distance_km} km` : s.swim_m ? `${s.swim_m} m` : s.duration_min ? `${s.duration_min} min` : "";
+const DAY_LETTER = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-SG", { weekday: "narrow", timeZone: "UTC" });
+type DayState = "done" | "missed" | "today" | "upcoming" | "rest" | "none";
+const STATUS_WORD: Record<DayState, string> = { done: "done", missed: "missed", today: "today", upcoming: "to come", rest: "rest day", none: "" };
+
+/** Monday to Sunday of the current week, from every stored plan week (a plan can start any day). */
+function Week({ d }: { d: Dash }) {
+  const engine = getCoachEngine();
+  const byDate = useMemo(() => activitiesByDate(d.connected ? d.activities : []), [d.activities, d.connected]);
+  const monday = mondayOf(d.today);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const all = L.allPlanSessions(d.plan);
+  const rows = days.map((date) => {
+    const list = all.filter((s) => s.date === date);
+    const work = list.filter((s) => s.sport !== "rest");
+    // A day's dot: done if every session is, missed if any past one isn't, else what the plan says.
+    const sts = work.map((s) => sessionStatus(s, byDate.get(date) ?? [], d.today));
+    const st: DayState = !list.length ? "none" : !work.length ? "rest" : sts.every((x) => x === "done") ? "done" : sts.includes("missed") ? "missed" : date === d.today ? "today" : sts.some((x) => x === "done") ? "today" : "upcoming";
+    return { date, list, work, st };
+  });
+  const work = rows.flatMap((r) => r.work);
+  if (!work.length && !rows.some((r) => r.st === "rest")) {
+    return (
+      <Section title="This week">
+        <p className="dsec-lead">{all.length ? "Nothing planned for this week." : "No training plan yet."}</p>
+        <button type="button" className="primary small-btn" disabled={!!engine.busy} onClick={() => { engine.setOpen(true); engine.planTraining(); }}>{all.length ? "Plan this week" : "Plan my training"}</button>
+      </Section>
+    );
+  }
+  const done = work.filter((s) => sessionStatus(s, byDate.get(s.date) ?? [], d.today) === "done");
+  // The plan week's own focus line ("Aerobic base, one long run"), when the coach gave one.
+  const focus = L.planWeeks(d.plan).find((w) => { const [a, b] = L.weekRange(w); return a <= d.today && d.today <= b; })?.focus || "";
+  // The next three sessions not done yet, today included.
+  const next = rows.flatMap((r) => r.date >= d.today ? r.work.filter((s) => sessionStatus(s, byDate.get(s.date) ?? [], d.today) !== "done") : []).slice(0, 3);
+  const hrs = (xs: L.PlanSession[]) => Math.round((xs.reduce((t, x) => t + L.sessionMinutes(x), 0) / 60) * 10) / 10;
+  return (
+    <Section title="This week" meta={`${done.length} of ${work.length} done`}>
+      {focus ? <p className="wd-focus">{focus}</p> : null}
+      <ol className="week-dots">
+        {rows.map((r) => {
+          const what = r.st === "none" ? "nothing planned" : r.st === "rest" ? "rest day" : r.work.map((s) => s.title).join(" + ");
+          return (
+            <li key={r.date} className={`wd-${r.st}${r.date === d.today ? " is-today" : ""}`} title={`${what}: ${STATUS_WORD[r.st]}`}>
+              <span className="wd-dot" aria-hidden="true">{r.st === "done" ? "✓" : ""}</span>
+              <span className="wd-day">{DAY_LETTER(r.date)}</span>
+              <span className="sr-only">{what}, {STATUS_WORD[r.st]}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="wd-hours"><div className="pg-bar"><i style={{ width: `${hrs(work) ? (hrs(done) / hrs(work)) * 100 : 0}%` }} /></div><span>{hrs(done)} of {hrs(work)} h</span></div>
+      {next.length ? (
+        <div className="wd-next">
+          <span className="wd-next-h">Coming up</span>
+          <ul>{next.map((s, i) => <li key={`${s.date}-${i}`}><span className="wd-when">{s.date === d.today ? "Today" : s.date === addDays(d.today, 1) ? "Tomorrow" : WEEKDAY(s.date)}</span><span className="wd-what">{s.title}</span><span className="wd-amt">{amount(s)}</span></li>)}</ul>
+        </div>
+      ) : <p className="wd-done-note">{done.length === work.length ? "Every session done this week. Nice work!" : "That’s the week. Rest up."}</p>}
+    </Section>
+  );
+}
+
+// ─── What drives the score ──────────────────────────────────────────────────
+
+/** Plain words for a part's score, so nobody has to read a ratio. */
+function partWord(p: Part): string {
+  if (p.score === null) return "Not yet";
+  const s = p.score;
+  switch (p.key) {
+    case "load": return s >= 90 ? "Productive" : s >= 55 ? "Building fast" : s >= 30 ? "Light" : "Too much";
+    case "fitness": return s >= 82 ? "Improving" : s >= 60 ? "Steady" : "Slipping";
+    case "recovery": return s >= 80 ? "Recovered" : s >= 60 ? "OK" : "Tired";
+    default: return s >= 85 ? "Great" : s >= 70 ? "Good" : s >= 50 ? "Fair" : "Behind";
+  }
+}
+const SHORT: Record<Part["key"], string> = { plan: "Plan", load: "Load", fitness: "Fitness", race: "Race goal", recovery: "Recovery" };
+
+function Parts({ parts, openAll = false }: { parts: Part[]; openAll?: boolean }) {
+  return (
+    <ul className="parts">
+      {parts.map((p) => (
+        <li key={p.key}>
+          <details open={openAll || undefined}>
+            <summary>
+              <span className="part-name">{SHORT[p.key]}</span>
+              <span className="pg-bar"><i className={p.tone ? `b-${p.tone}` : ""} style={{ width: `${p.score ?? 0}%` }} /></span>
+              <span className={`part-word${p.tone ? ` t-${p.tone}` : ""}`}>{partWord(p)}</span>
+            </summary>
+            <p>{p.text}</p>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Drivers({ d }: { d: Dash }) {
+  return (
+    <Section title="What drives your score" meta="Tap one for why">
+      <Parts parts={d.a.parts} />
+      {d.a.score !== null ? <p className="tip"><b>Tip</b> {d.a.next}</p> : null}
+      {d.effect ? (
+        <p className="drv-latest">
+          <span>Latest: {d.effect.text}</span>
+          {d.effect.change ? <b className={d.effect.change > 0 ? "t-good" : "t-warn"}>{d.effect.change > 0 ? `+${d.effect.change}` : `−${-d.effect.change}`}</b> : null}
+        </p>
+      ) : null}
+    </Section>
+  );
+}
+
+// ─── At a glance ────────────────────────────────────────────────────────────
+
+function last7(wellness: readonly DailyWellness[], today: string, pick: (w: DailyWellness) => number | undefined): (number | null)[] {
+  return Array.from({ length: 7 }, (_, i) => { const w = wellness.find((x) => x.date === addDays(today, i - 6)); const v = w ? pick(w) : undefined; return typeof v === "number" ? v : null; });
+}
+
+function Glance({ d }: { d: Dash }) {
+  // A full-width strip of tiles under the cards.
+  const tiles = useMemo(() => {
+    const w = d.wellness, t = d.today;
+    const lastOf = (xs: (number | null)[]) => [...xs].reverse().find((x) => x !== null) ?? null;
+    const sleep = last7(w, t, (x) => (x.sleepSeconds ? x.sleepSeconds / 3600 : undefined));
+    const hrv = last7(w, t, (x) => x.hrv), rhr = last7(w, t, (x) => x.restingHeartRate), vo2 = last7(w, t, (x) => x.vo2Max ?? x.vo2MaxCycling);
+    const week = Array.from({ length: 7 }, (_, i) => { const day = addDays(t, i - 6); return d.activities.filter((a) => sgDate(a.startTime) === day && sportOf(a.type) !== "other").reduce((s, a) => s + a.distance, 0); });
+    const num = (v: number | null, f: (n: number) => string) => (v === null ? "–" : f(v));
+    return [
+      { key: "sleep", label: "Sleep", value: num(lastOf(sleep), (v) => `${Math.floor(v)}h ${String(Math.round((v % 1) * 60)).padStart(2, "0")}`), values: sleep },
+      { key: "hrv", label: "HRV", value: num(lastOf(hrv), (v) => `${Math.round(v)} ms`), values: hrv },
+      { key: "rhr", label: "Resting HR", value: num(lastOf(rhr), (v) => `${Math.round(v)} bpm`), values: rhr },
+      { key: "vo2", label: "VO2 max", value: num(lastOf(vo2), (v) => String(Math.round(v))), values: vo2 },
+      { key: "km", label: "Last 7 days", value: `${Math.round(week.reduce((a, b) => a + b, 0))} km`, values: week, bars: true },
+    ];
+  }, [d.wellness, d.today, d.activities]);
+  if (!d.connected) {
+    return (
+      <Section title="At a glance" wide>
+        <p className="dsec-lead">Connect Garmin for sleep, HRV, VO2 max and distance.</p>
+        <button type="button" className="secondary small-btn" onClick={() => getService("account")?.open()}>Connect Garmin</button>
+      </Section>
+    );
+  }
+  return (
+    <Section title="At a glance" wide meta={<button type="button" className="link-btn" onClick={() => openView("training")}>More</button>}>
+      <div className="glance">
+        {tiles.map((x) => (
+          <button key={x.key} type="button" className="glance-tile" onClick={() => openView("training")}>
+            <span className="glance-label">{x.label}</span>
+            <b>{x.value}</b>
+            <Sparkline values={x.values} kind={x.bars ? "bars" : "line"} width={90} height={22} label={`${x.label}, last 7 days`} />
+          </button>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// ─── The page ───────────────────────────────────────────────────────────────
+
+function Section({ title, meta, wide = false, children }: { title: string; meta?: ReactNode; wide?: boolean; children: ReactNode }) {
+  return (
+    <section className={`dsec${wide ? " span-all" : ""}`}>
+      <div className="dsec-head"><h2>{title}</h2>{meta ? <span className="dsec-meta">{meta}</span> : null}</div>
+      {children}
+    </section>
+  );
+}
+
+/** The top of the Dashboard: the rings with their details, then the week, the score's drivers and health tiles. */
+export function DashboardTop({ today }: { today: ReactNode }) {
+  const d = useDash();
+  const [open, setOpen] = useState<RingKey | null>(null);
+  // One grid for the whole top of the page, so columns line up from row to row and the cards in a
+  // row share a height (dashboard.css): the rings as a full-width bar (a ring's details open under
+  // it), then today, the week and the score's drivers, then the health tiles across the page.
+  return (
+    <div className="dash-grid">
+      <section className="dsec dsec-rings span-all" aria-label="At a glance">
+        <Rings d={d} open={open} setOpen={setOpen} />
+      </section>
+      {open ? <RingDetail d={d} open={open} close={() => setOpen(null)} /> : null}
+      <div className="dash-cell">{today}</div>
+      <Week d={d} />
+      <Drivers d={d} />
+      <Glance d={d} />
+    </div>
+  );
+}

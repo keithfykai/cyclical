@@ -1,7 +1,8 @@
-// The app page (app.html) layout. The side panel shows one section at a time (Activities by
-// default; Routes, Training and Info from the top bar). Owned by the scaffold. It renders the original skeleton
-// (side panel + map) with layout slots, and mounts each module's top-level component exactly once;
-// modules render their markup into their slots (see slots.tsx and ARCHITECTURE.md).
+// The app page (app.html) layout: a top bar (logo, section tabs, theme, account, AI Coach) over one
+// section at a time. The Dashboard is the default and fills the page; the map shows only in Routes,
+// beside the route builder. Owned by the scaffold: it renders the skeleton with layout slots and mounts
+// each module's top-level component exactly once; modules render their markup into their slots (see
+// slots.tsx and ARCHITECTURE.md).
 import { SlotProvider, SlotTarget } from "./slots.tsx";
 import { useAppState } from "./store.ts";
 import { openView } from "./views.ts";
@@ -46,22 +47,22 @@ function ResultsCard() {
   );
 }
 
-const VIEWS: { key: Exclude<PanelView, "activities">; label: string; title: string; icon: string }[] = [
+const VIEWS: { key: PanelView; label: string; title: string; icon: string }[] = [
+  { key: "activities", label: "Dashboard", title: "Your race, training status and stats", icon: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" },
   { key: "routes", label: "Routes", title: "Route builder, pools, weather and map layers", icon: "M4 19c3-6 5 1 8-5s5 1 8-5M5 19a1.5 1.5 0 1 0 0-.01M19 6a1.5 1.5 0 1 0 0-.01" },
   { key: "training", label: "Training", title: "Readiness, training load and trends", icon: "M3 17l5-6 4 3 6-8 3 3" },
-  { key: "info", label: "Info", title: "Data sources and credits", icon: "M12 11v6M12 7.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" },
+  { key: "info", label: "Credits", title: "Where the app's data comes from", icon: "M12 11v6M12 7.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" },
 ];
 
-/** Top-bar buttons that switch the side panel. Pressing the open one goes back to Activities. */
-function ViewButtons() {
+/** The section tabs: in the top bar on wide screens, in the menu on phones. */
+function ViewButtons({ className }: { className: string }) {
   const view = useAppState((s) => s.view);
   return (
     <>
       {VIEWS.map((v) => (
         <button
-          key={v.key} type="button" className="account-btn view-btn" id={`${v.key}Btn`} aria-label={v.label}
-          aria-pressed={view === v.key} title={v.title} aria-controls="panel"
-          onClick={() => openView(view === v.key ? "activities" : v.key)}
+          key={v.key} type="button" className={className} aria-current={view === v.key ? "page" : undefined}
+          title={v.title} aria-controls="panel" onClick={() => openView(v.key)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={v.icon} /></svg>
           <span>{v.label}</span>
@@ -71,25 +72,9 @@ function ViewButtons() {
   );
 }
 
-const VIEW_TITLES: Record<PanelView, string> = {
-  activities: "Activities", routes: "Routes", training: "Training", info: "Data and credits",
-};
-
-/** Back to Activities from the other sections. */
-function ViewHeader() {
-  const view = useAppState((s) => s.view);
-  if (view === "activities") return null;
-  return (
-    <div className="view-head">
-      <button type="button" className="link-btn" onClick={() => openView("activities")}>← Activities</button>
-      <h2>{VIEW_TITLES[view]}</h2>
-    </div>
-  );
-}
-
 /**
- * One section of the side panel. Every section stays mounted (hidden when not shown) so the
- * modules keep their state and map layers when you switch.
+ * One section of the page. Every section stays mounted (hidden when not shown) so the modules
+ * keep their state and map layers when you switch.
  */
 function View({ name, children }: { name: PanelView; children: ReactNode }) {
   const view = useAppState((s) => s.view);
@@ -133,11 +118,23 @@ function TopMenu({ children }: { children: ReactNode }) {
 }
 
 export function AppShell() {
+  const view = useAppState((s) => s.view);
+  // The page layout follows the section: only Routes has the map (styles/app.css, body[data-view]).
+  useEffect(() => { document.body.dataset.view = view; }, [view]);
   return (
     <SlotProvider>
-      <aside className="panel" id="panel" aria-label="Cyclical">
+      <header className="topbar">
         <Brand />
-        <ViewHeader />
+        <nav className="tabs" aria-label="Sections"><ViewButtons className="tab" /></nav>
+        <TopMenu>
+          <ThemeToggle />
+          <SlotTarget name="topbar.account" />
+          <SlotTarget name="topbar.coach" />
+          <ViewButtons className="account-btn view-btn" />
+        </TopMenu>
+      </header>
+
+      <div className="panel" id="panel">
         <View name="activities">
           <SlotTarget name="activities.feed" />
         </View>
@@ -150,27 +147,23 @@ export function AppShell() {
           <SlotTarget name="planner.layers" />
         </View>
         <View name="training">
+          <div className="page-head"><h2>Training</h2><p className="hint">Readiness, load, trends, predictions and records from Garmin.</p></div>
           <SlotTarget name="training.panel" />
         </View>
         <View name="info">
+          <div className="page-head"><h2 id="h-credits">Credits</h2><p className="hint">Where Cyclical's maps, weather, routes and facilities data come from.</p></div>
           <Credits />
         </View>
-      </aside>
+      </div>
 
-      <main className="map-wrap">
+      <main className="map-wrap" aria-label="Map">
         <SlotTarget name="planner.map" />
-        <TopMenu>
-          <ThemeToggle />
-          <SlotTarget name="topbar.account" />
-          <SlotTarget name="topbar.coach" />
-          <ViewButtons />
-        </TopMenu>
-        <SlotTarget name="account.dialog" />
-        <SlotTarget name="coach.panel" />
         <SlotTarget name="planner.gyms" />
         <SlotTarget name="planner.legend" />
         <SlotTarget name="training.overlay" />
       </main>
+      <SlotTarget name="account.dialog" />
+      <SlotTarget name="coach.panel" />
 
       {/* Module roots: each mounted once, rendering into its slots. */}
       <Planner />
