@@ -6,6 +6,8 @@ rules_version = '2';
 //   users/{uid}.telegram    { chat_id, username, linkedAt }  set only by the coach Worker (service
 //                           account, which bypasses these rules); browsers may keep or remove it
 //   users/{uid}/telegram/link  { code, expiresAt (at most 15 minutes ahead), updatedAt }
+//   users/{uid}/routes/{slot}  a saved route; slots r00 to r49, so at most 50 per account:
+//                           { name, mode, distance, gain, coords (encoded polyline), laps?, label?, createdAt, updatedAt }
 //   telegramChats/{chat_id}    { uid, linkedAt }  the Worker's chat → account index; no browser access
 // Everything else is closed.
 service cloud.firestore {
@@ -19,6 +21,20 @@ service cloud.firestore {
       return !('telegram' in request.resource.data)
         || (resource != null && 'telegram' in resource.data
             && request.resource.data.telegram == resource.data.telegram);
+    }
+
+    function validRoute() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['name', 'mode', 'distance', 'gain', 'coords', 'laps', 'label', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.mode in ['ride', 'run']
+        && d.distance is number && d.distance > 0 && d.distance <= 400000
+        && d.gain is number && d.gain >= 0 && d.gain <= 20000
+        && d.coords is string && d.coords.size() >= 4 && d.coords.size() <= 300000
+        && (!('laps' in d) || (d.laps is int && d.laps >= 2 && d.laps <= 20))
+        && (!('label' in d) || (d.label is string && d.label.size() <= 40))
+        && d.createdAt is timestamp
+        && stampedNow();
     }
 
     match /users/{uid} {
@@ -44,6 +60,18 @@ service cloud.firestore {
           && request.resource.data.data is string
           && request.resource.data.data.size() <= 900000
           && stampedNow();
+      }
+
+      // Saved routes: 50 numbered slots, so the limit holds here too.
+      match /routes/{slot} {
+        // Listing can't check slot names (a query has none), so it's allowed for the owner; every
+        // single read, write and delete must name one of the 50 slots.
+        allow list: if isOwner(uid);
+        allow get, delete: if isOwner(uid) && slot.matches('^r[0-4][0-9]$');
+        allow create: if isOwner(uid) && slot.matches('^r[0-4][0-9]$') && validRoute()
+          && request.resource.data.createdAt == request.time;
+        allow update: if isOwner(uid) && slot.matches('^r[0-4][0-9]$') && validRoute()
+          && request.resource.data.createdAt == resource.data.createdAt;
       }
 
       // One-time code for linking Telegram: the bot checks it, then deletes it.

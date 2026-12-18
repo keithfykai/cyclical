@@ -522,6 +522,8 @@ export type SlotName =
   | "planner.routes"        // #routeList
   | "live.box"              // #liveBox
   | "conditions.bailouts"   // #bailBox
+  | "planner.save"          // Save the selected route to the account (under Download GPX)
+  | "planner.saved"         // Saved routes card (Routes)
   | "planner.elevation"     // Elevation sub-head, #profile canvas, Download GPX
   // back in the side panel:
   | "training.panel"        // NEW: readiness / Garmin / training card(s), after #results

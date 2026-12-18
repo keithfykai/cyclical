@@ -96,3 +96,62 @@ test("an oversized chat is rejected", async () => {
   assert.equal(await write(a.token, `users/${a.uid}/coach/chat`, { data: "x".repeat(900000) }), 200);
   assert.equal(await write(a.token, `users/${a.uid}/coach/chat`, { data: "x".repeat(900001) }), 403);
 });
+
+/** A saved route: create stamps createdAt and updatedAt; with `mask`, only those fields change. */
+async function writeRoute(token, path, data, { created = true, mask = null } = {}) {
+  const transforms = [{ fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }];
+  if (created) transforms.push({ fieldPath: "createdAt", setToServerValue: "REQUEST_TIME" });
+  const r = await fetch(`${DB}:commit`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ writes: [{
+      update: { name: DOC_NAME(path), fields: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, value(v)])) },
+      ...(mask ? { updateMask: { fieldPaths: mask } } : {}),
+      updateTransforms: transforms,
+    }] }),
+  });
+  await r.text();
+  return r.status;
+}
+async function remove(token, path) {
+  const r = await fetch(`${DB}/${path}`, { method: "DELETE", headers: token ? { authorization: `Bearer ${token}` } : {} });
+  await r.text();
+  return r.status;
+}
+const route = { name: "East Coast Park · 30 km ride", mode: "ride", distance: 30120, gain: 42, coords: "_p~iF~ps|U_ulLnnqC_mqNvxq`@" };
+
+test("an athlete can save, rename, read and delete their own routes", async () => {
+  const a = await signUp();
+  assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r00`, route), 200);
+  assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r49`, { ...route, mode: "run", laps: 3, label: "Loop" }), 200);
+  assert.equal(await read(a.token, `users/${a.uid}/routes/r00`), 200);
+  assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r00`, { name: "Sunday loop" }, { created: false, mask: ["name", "updatedAt"] }), 200);
+  assert.equal(await remove(a.token, `users/${a.uid}/routes/r00`), 200);
+});
+
+test("an athlete can list their own routes, and only theirs", async () => {
+  const a = await signUp(), b = await signUp();
+  assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r07`, route), 200);
+  const list = async (token, uid) => { const r = await fetch(`${DB}/users/${uid}/routes`, { headers: token ? { authorization: `Bearer ${token}` } : {} }); const j = await r.json(); return [r.status, (j.documents || []).length]; };
+  assert.deepEqual(await list(a.token, a.uid), [200, 1]);
+  assert.equal((await list(b.token, a.uid))[0], 403);
+  assert.equal((await list(null, a.uid))[0], 403);
+});
+
+test("there are only 50 route slots, and routes stay private and well-formed", async () => {
+  const a = await signUp(), b = await signUp();
+  for (const slot of ["r50", "r99", "route1", "x00"]) assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/${slot}`, route), 403, slot);
+  assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r01`, route), 200);
+  assert.equal(await read(b.token, `users/${a.uid}/routes/r01`), 403);
+  assert.equal(await writeRoute(b.token, `users/${a.uid}/routes/r02`, route), 403);
+  assert.equal(await remove(b.token, `users/${a.uid}/routes/r01`), 403);
+  assert.equal(await writeRoute(null, `users/${a.uid}/routes/r03`, route), 403);
+  const bad = [
+    { ...route, name: "" }, { ...route, name: "x".repeat(81) }, { ...route, mode: "swim" }, { ...route, distance: 0 },
+    { ...route, distance: 500000 }, { ...route, coords: "x".repeat(300001) }, { ...route, laps: 1 }, { ...route, extra: true },
+  ];
+  for (const [i, x] of bad.entries()) assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r04`, x), 403, `bad route ${i}`);
+  assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r05`, route, { created: false }), 403, "createdAt must be the time of saving");
+  // Renaming can't rewrite when it was saved.
+  assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r01`, route), 403);
+});

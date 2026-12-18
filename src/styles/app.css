@@ -768,3 +768,23 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .pf-where-update { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .pf-remove-race { justify-self: start; margin-top: 6px; font-size: 13px; }
 
+/* Saved routes (planner/SavedRoutes.tsx) */
+.save-route { display: grid; gap: 6px; margin: 4px 0 0; }
+.save-route label { font-size: 13px; font-weight: 600; }
+.save-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.save-row input { flex: 1; min-width: 0; font: inherit; font-size: 14px; color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.save-row button.primary { padding: 8px 16px; }
+.save-error { color: #c62828; font-size: 13px; }
+:root[data-theme="dark"] .save-error { color: #ff9d92; }
+.saved-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.saved-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.saved-row:first-child { border-top: 0; }
+.saved-row > form, .saved-row > .save-error { grid-column: 1 / -1; }
+.saved-open { display: flex; gap: 10px; align-items: center; min-width: 0; padding: 4px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.saved-open:hover { background: var(--field); }
+.saved-main { display: grid; min-width: 0; }
+.saved-main b { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.saved-main small { font-size: 12.5px; color: var(--muted); }
+.saved-acts { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+button.danger { color: #c62828; border-color: #c62828; }
+:root[data-theme="dark"] button.danger { color: #ff9d92; border-color: #ff9d92; }

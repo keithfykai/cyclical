@@ -43,6 +43,7 @@ function ResultsCard() {
       <SlotTarget name="live.box" />
       <SlotTarget name="conditions.bailouts" />
       <SlotTarget name="planner.elevation" />
+      <SlotTarget name="planner.save" />
     </Card>
   );
 }
@@ -142,6 +143,7 @@ export function AppShell() {
           <SlotTarget name="planner.form" />
           <SlotTarget name="planner.pools" />
           <ResultsCard />
+          <SlotTarget name="planner.saved" />
           <SlotTarget name="conditions.home" />
           <SlotTarget name="conditions.weather" />
           <SlotTarget name="planner.layers" />

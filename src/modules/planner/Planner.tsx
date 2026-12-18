@@ -16,6 +16,7 @@ import { getLocal, setLocal, useLocal } from "./plannerStore.ts";
 import { PlannerForm } from "./PlannerForm.tsx";
 import { FacilitySlots } from "./Facilities.tsx";
 import { ResultsSlots } from "./Results.tsx";
+import { SavedRouteSlots } from "./SavedRoutes.tsx";
 import { LayerSlots } from "./Layers.tsx";
 
 /** Create the map once its slot element exists; StrictMode-safe (the cleanup removes it). */
@@ -129,6 +130,7 @@ export function Planner() {
       <InSlot name="planner.map"><div id="map" aria-label="Map" ref={setContainer} /></InSlot>
       <FacilitySlots />
       <ResultsSlots />
+      <SavedRouteSlots />
       <LayerSlots />
     </>
   );
