@@ -4,7 +4,7 @@
 // each module's top-level component exactly once; modules render their markup into their slots (see
 // slots.tsx and ARCHITECTURE.md).
 import { SlotProvider, SlotTarget } from "./slots.tsx";
-import { useAppState } from "./store.ts";
+import { getService, setAppState, useAppState } from "./store.ts";
 import { openView } from "./views.ts";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -23,7 +23,7 @@ import { Training } from "../modules/training/Training.tsx";
 function Brand() {
   return (
     <header className="brand">
-      <a className="brand-home" href="index.html" title="Cyclical home">
+      <a className="brand-home" href="app.html" title="Dashboard" onClick={(e) => { e.preventDefault(); setAppState({ coachOpen: false }); openView("activities"); }}>
         <Logo />
         <div>
           <h1>Cyclical</h1>
@@ -55,12 +55,12 @@ const VIEWS: { key: PanelView; label: string; title: string; icon: string }[] = 
   { key: "info", label: "Credits", title: "Where the app's data comes from", icon: "M12 11v6M12 7.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" },
 ];
 
-/** The section tabs: in the top bar on wide screens, in the menu on phones. */
-function ViewButtons({ className }: { className: string }) {
+/** The section tabs: in the top bar on wide screens. On phones, the menu keeps only the ones the bottom bar doesn't have. */
+function ViewButtons({ className, only }: { className: string; only?: PanelView[] }) {
   const view = useAppState((s) => s.view);
   return (
     <>
-      {VIEWS.map((v) => (
+      {VIEWS.filter((v) => !only || only.includes(v.key)).map((v) => (
         <button
           key={v.key} type="button" className={className} aria-current={view === v.key ? "page" : undefined}
           title={v.title} aria-controls="panel" onClick={() => openView(v.key)}
@@ -118,6 +118,40 @@ function TopMenu({ children }: { children: ReactNode }) {
   );
 }
 
+const ICON = {
+  coach: "M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9zM19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z",
+  account: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6",
+};
+
+/**
+ * Phones: the main places in a bar along the bottom (Dashboard, Training, AI Coach, Routes,
+ * Account); the top menu keeps the rest. Hidden on wider screens, where the top bar has them.
+ */
+function BottomNav() {
+  const view = useAppState((s) => s.view);
+  const coachOpen = useAppState((s) => s.coachOpen);
+  const user = useAppState((s) => s.user);
+  const icon = (key: PanelView) => (VIEWS.find((v) => v.key === key) as (typeof VIEWS)[number]).icon;
+  const go = (key: PanelView) => { setAppState({ coachOpen: false }); openView(key); };
+  const item = (key: string, label: string, path: string, current: boolean, onClick: () => void, pic?: ReactNode) => (
+    <button key={key} type="button" className="bn-item" aria-current={current ? "page" : undefined} onClick={onClick}>
+      {pic ?? <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>}
+      <span>{label}</span>
+    </button>
+  );
+  const initial = user ? ((user.displayName || user.email || "?").trim()[0] || "?").toUpperCase() : "";
+  return (
+    <nav className="bottom-nav" aria-label="Main">
+      {item("activities", "Dashboard", icon("activities"), view === "activities" && !coachOpen, () => go("activities"))}
+      {item("training", "Training", icon("training"), view === "training" && !coachOpen, () => go("training"))}
+      {item("coach", "AI Coach", ICON.coach, coachOpen, () => setAppState({ coachOpen: !coachOpen }))}
+      {item("routes", "Routes", icon("routes"), view === "routes" && !coachOpen, () => go("routes"))}
+      {item("account", user ? "Account" : "Sign in", ICON.account, false, () => getService("account")?.open(),
+        user ? (user.photoURL ? <img className="bn-avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <span className="bn-avatar" aria-hidden="true">{initial}</span>) : undefined)}
+    </nav>
+  );
+}
+
 export function AppShell() {
   const view = useAppState((s) => s.view);
   // The page layout follows the section: only Routes has the map (styles/app.css, body[data-view]).
@@ -131,7 +165,7 @@ export function AppShell() {
           <ThemeToggle />
           <SlotTarget name="topbar.account" />
           <SlotTarget name="topbar.coach" />
-          <ViewButtons className="account-btn view-btn" />
+          <ViewButtons className="account-btn view-btn" only={["info"]} />
         </TopMenu>
       </header>
 
@@ -164,6 +198,7 @@ export function AppShell() {
         <SlotTarget name="planner.legend" />
         <SlotTarget name="training.overlay" />
       </main>
+      <BottomNav />
       <SlotTarget name="account.dialog" />
       <SlotTarget name="coach.panel" />
 

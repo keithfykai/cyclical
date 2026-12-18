@@ -713,7 +713,30 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 /* ---------- Top bar: row on wide screens, hamburger menu on phones ---------- */
 .top-menu { display: contents; }
 .menu-toggle { display: none; }
-@media (max-width: 560px) {
+.bottom-nav { display: none; }
+@media (max-width: 760px) {
+  /* Phones: Dashboard, Training, AI Coach, Routes and Account move to the bottom bar. */
+  #accountBtn, #coachBtn { display: none; }
+  body { grid-template-rows: auto minmax(0, 1fr) auto; }
+  body[data-view="routes"] { grid-template-rows: auto 44dvh minmax(0, 1fr) auto; }
+  .bottom-nav {
+    grid-row: -2; grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); z-index: 6;
+    background: var(--surface); border-top: 1px solid var(--line);
+    padding: 6px max(6px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(6px, env(safe-area-inset-left, 0px));
+  }
+  .bn-item {
+    display: grid; justify-items: center; gap: 3px; padding: 6px 2px; border: 0; border-radius: 10px; background: none;
+    color: var(--muted); font: 600 11.5px var(--font-ui); cursor: pointer; min-width: 0;
+  }
+  .bn-item svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .bn-item span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bn-item[aria-current="page"] { color: var(--brand); }
+  .bn-item[aria-current="page"] svg { stroke-width: 2.4; }
+  .bn-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .bn-avatar { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; font-size: 12px; font-weight: 700; object-fit: cover; }
+  body[data-view] .panel { padding-bottom: 24px; }
+}
+@media (max-width: 760px) {
   .menu-toggle {
     display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 999px;
     border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer;
