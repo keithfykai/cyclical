@@ -78,6 +78,32 @@ function rings(d: Dash) {
   ];
 }
 
+/** Weeks, days, hours and minutes to the start of race day (midnight in Singapore: races keep only a date). */
+export function countdown(date: string, now: number): { w: number; d: number; h: number; m: number } | null {
+  const left = Date.parse(`${date}T00:00:00+08:00`) - now;
+  if (!(left > 0)) return null;
+  const mins = Math.floor(left / 60_000);
+  return { w: Math.floor(mins / 10_080), d: Math.floor((mins % 10_080) / 1440), h: Math.floor((mins % 1440) / 60), m: mins % 60 };
+}
+
+function Countdown({ date }: { date: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    // Tick on the minute, so the minutes change when the clock's do.
+    let t = window.setTimeout(function tick() { setNow(Date.now()); t = window.setTimeout(tick, 60_000 - (Date.now() % 60_000)); }, 60_000 - (Date.now() % 60_000));
+    return () => window.clearTimeout(t);
+  }, []);
+  const c = countdown(date, now);
+  if (!c) return <span className="ring-count">Race day!</span>;
+  const parts: [number, string][] = [[c.w, "w"], [c.d, "d"], [c.h, "h"], [c.m, "m"]];
+  const label = `${c.w} weeks, ${c.d} days, ${c.h} hours and ${c.m} minutes until race day`;
+  return (
+    <span className="ring-count" role="timer" aria-label={label} title="Until midnight at the start of race day, Singapore time">
+      {parts.map(([n, u]) => <span key={u}><b>{u === "w" ? n : String(n).padStart(2, "0")}</b>{u}</span>)}
+    </span>
+  );
+}
+
 const PHASE: Record<string, string> = { base: "Base", build: "Build", peak: "Peak", taper: "Taper", race_week: "Race week" };
 
 function Rings({ d, open, setOpen }: { d: Dash; open: RingKey | null; setOpen: (k: RingKey | null) => void }) {
@@ -92,6 +118,7 @@ function Rings({ d, open, setOpen }: { d: Dash; open: RingKey | null; setOpen: (
           <span className="ring-text">
             <span className="ring-label">{r.label}</span>
             <span className={`ring-word${r.tone ? ` t-${r.tone}` : ""}`}>{r.word}</span>
+            {r.key === "race" && d.target?.date && d.phase?.phase !== "done" ? <Countdown date={d.target.date} /> : null}
             {r.key === "race" && d.phase && PHASE[d.phase.phase] ? <span className="ring-tag">{PHASE[d.phase.phase]} phase</span> : null}
           </span>
         </button>

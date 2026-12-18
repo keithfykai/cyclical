@@ -151,3 +151,6 @@
 .wd-focus { margin: -6px 0 0; font-size: 13.5px; color: var(--muted); line-height: 1.4; }
 .drv-latest { margin: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13.5px; color: var(--muted); }
 .drv-latest b { font-size: 15px; flex: none; }
+.ring-count { display: inline-flex; gap: 6px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ring-count b { color: var(--ink); font-weight: 700; font-size: 14px; margin-right: 1px; }
+@media (max-width: 520px) { .ring-count { flex-wrap: wrap; justify-content: center; gap: 0 4px; max-width: 100%; font-size: 11px; } .ring-count b { font-size: 12px; } }
