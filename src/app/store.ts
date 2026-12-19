@@ -19,7 +19,7 @@ import { STORAGE_KEYS, readJson, readStorage } from "../shared/storage.ts";
 import { currentTheme } from "../theme/theme.ts";
 
 const emptyGarmin = (): GarminState => ({
-  connected: false, syncing: false, lastSync: null, error: null, readiness: null, wellness: [], activities: null,
+  connected: false, intervals: false, syncing: false, lastSync: null, error: null, readiness: null, wellness: [], activities: null,
 });
 
 /** The first state, including the saved preferences the original restored at boot. */

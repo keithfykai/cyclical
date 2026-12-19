@@ -26,7 +26,7 @@ const SPORT_ICON: Record<string, string> = { ride: "🚴", run: "🏃", swim: "�
 const TIME_LABEL: Record<string, string> = { early_morning: "Early morning", morning: "Morning", evening: "Evening", any: "" };
 
 export function TodayHeader() {
-  const connected = useAppState((s) => s.garmin.connected);
+  const connected = useAppState((s) => s.garmin.connected || !!s.garmin.intervals);
   const plan = useCoachPlan();
   const storeMode = useAppState((s) => s.mode);
   const { activities } = useTrainingData();

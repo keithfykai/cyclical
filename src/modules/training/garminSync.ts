@@ -281,7 +281,10 @@ export async function syncGarmin(options: { forceFullSync?: boolean } = {}): Pro
     const merged = new Map(data.activities.map((a) => [a.id, a]));
     for (const a of incoming) merged.set(a.id, a);
     const cutoff = now - FULL_SYNC_DAYS * DAY_MS;
-    const activities = [...merged.values()].filter((a) => a.startTime >= cutoff).sort((a, b) => b.startTime - a.startTime);
+    const all = [...merged.values()].filter((a) => a.startTime >= cutoff).sort((a, b) => b.startTime - a.startTime);
+    // An Intervals.icu copy of a workout Garmin has too is dropped, so nothing counts twice.
+    const fam = (t: string) => (t === "trail_running" ? "running" : t);
+    const activities = all.filter((a) => a.source !== "intervals" || !all.some((g) => g.source === "garmin" && fam(g.type) === fam(a.type) && Math.abs(g.startTime - a.startTime) < 3 * 60_000));
     writeStorage(GARMIN_KEYS.activities, JSON.stringify(activities));
     setData({ activities });
     setGarmin({ activities: activityRollup(activities, now) });
@@ -405,6 +408,36 @@ async function syncWellness(guard: () => void): Promise<void> {
   const combined = trimCurves(mergeWellness(getAppState().garmin.wellness.map((w) => ({ ...w })), merged).slice(-WELLNESS_DAYS));
   writeStorage(GARMIN_KEYS.wellness, JSON.stringify(combined));
   setGarmin({ wellness: combined, readiness: readinessFromWellness(combined) });
+}
+
+/**
+ * Add another source's workouts and health days (Intervals.icu) to this browser's data. Its
+ * workouts replace its own earlier copies and skip any Garmin already has (same sport, starting
+ * within 3 minutes); its health days only fill fields Garmin didn't give.
+ */
+export function mergeDeviceData(source: "intervals", incoming: TrainingActivity[], wellness: DailyWellness[], now = Date.now()): void {
+  if (!garminScope()) return;
+  const family = (t: string) => (t === "trail_running" ? "running" : t);
+  const others = data.activities.filter((a) => a.source !== source);
+  const fresh = incoming.filter((a) => !others.some((o) => family(o.type) === family(a.type) && Math.abs(o.startTime - a.startTime) < 3 * 60_000));
+  const ids = new Set(fresh.map((a) => a.id));
+  const keep = data.activities.filter((a) => a.source !== source || !ids.has(a.id));
+  const cutoff = now - FULL_SYNC_DAYS * DAY_MS;
+  const activities = [...keep, ...fresh].filter((a) => a.startTime >= cutoff).sort((a, b) => b.startTime - a.startTime);
+  writeStorage(GARMIN_KEYS.activities, JSON.stringify(activities));
+  setData({ activities });
+  const combined = trimCurves(mergeWellness(wellness, getAppState().garmin.wellness.map((w) => ({ ...w }))).slice(-WELLNESS_DAYS));
+  writeStorage(GARMIN_KEYS.wellness, JSON.stringify(combined));
+  setGarmin({ activities: activities.length ? activityRollup(activities, now) : null, wellness: combined, readiness: combined.length ? readinessFromWellness(combined) : null });
+}
+
+/** Remove another source's workouts (it was disconnected). */
+export function dropDeviceData(source: "intervals"): void {
+  if (!garminScope()) return;
+  const activities = data.activities.filter((a) => a.source !== source);
+  writeStorage(GARMIN_KEYS.activities, JSON.stringify(activities));
+  setData({ activities });
+  setGarmin({ activities: activities.length ? activityRollup(activities) : null });
 }
 
 /** Keep Body Battery curves only for the latest few days, so localStorage stays small. */

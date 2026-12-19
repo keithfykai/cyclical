@@ -43,7 +43,8 @@ export interface TrainingActivity {
   trainingLoad?: number;
   aerobicTrainingEffect?: number;
   anaerobicTrainingEffect?: number;
-  source: "garmin";
+  /** Where it came from: Garmin directly, or Intervals.icu (COROS, Polar, Suunto, Wahoo, Zwift…). */
+  source: "garmin" | "intervals";
   garminId?: string;
 }
 

@@ -42,7 +42,7 @@ export const isAdapting = (): boolean => running;
 
 /** Recent training outside the plan that no one has adapted to yet, on this device or another. */
 export function pendingWorkouts(engine: CoachEngine = getCoachEngine()): WorkoutEntry[] {
-  if (!getAppState().garmin.connected) return [];
+  if (!getAppState().garmin.connected && !getAppState().garmin.intervals) return [];
   const plan = engine.currentPlan;
   const sessions = allPlanSessions(plan);
   const today = todaySg();
@@ -109,7 +109,7 @@ export function undoAdapt(engine: CoachEngine = getCoachEngine()): void {
 function clear(engine: CoachEngine): boolean {
   const s = getAppState();
   return !!engine.url && !engine.busy && s.accountReady && !s.coachOpen // don't cut into a chat or the profile form
-    && s.garmin.connected && !s.garmin.syncing && !isStale()
+    && (s.garmin.connected || !!s.garmin.intervals) && !s.garmin.syncing && !isStale()
     && document.visibilityState === "visible"
     && !(getService("live")?.status() as { active?: boolean } | undefined)?.active;
 }

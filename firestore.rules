@@ -62,6 +62,16 @@ service cloud.firestore {
           && stampedNow();
       }
 
+      // Sports gear: one document holding the list as a JSON string (30 items at most in the app).
+      match /gear/{docId} {
+        allow read, delete: if isOwner(uid) && docId == 'list';
+        allow create, update: if isOwner(uid) && docId == 'list'
+          && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
+          && request.resource.data.data is string
+          && request.resource.data.data.size() <= 20000
+          && stampedNow();
+      }
+
       // Past AI Coach conversations: 20 numbered slots (h00-h19), so the limit holds here too.
       match /chats/{slot} {
         allow list: if isOwner(uid);

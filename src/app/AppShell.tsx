@@ -4,6 +4,7 @@
 // each module's top-level component exactly once; modules render their markup into their slots (see
 // slots.tsx and ARCHITECTURE.md).
 import { SlotProvider, SlotTarget } from "./slots.tsx";
+import { Gear } from "../modules/gear/Gear.tsx";
 import { getService, setAppState, useAppState } from "./store.ts";
 import { openView } from "./views.ts";
 import { useEffect, useRef, useState } from "react";
@@ -52,6 +53,7 @@ const VIEWS: { key: PanelView; label: string; title: string; icon: string }[] = 
   { key: "activities", label: "Dashboard", title: "Your race, training status and stats", icon: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z" },
   { key: "routes", label: "Routes", title: "Route builder, pools, weather and map layers", icon: "M4 19c3-6 5 1 8-5s5 1 8-5M5 19a1.5 1.5 0 1 0 0-.01M19 6a1.5 1.5 0 1 0 0-.01" },
   { key: "training", label: "Training", title: "Readiness, training load and trends", icon: "M3 17l5-6 4 3 6-8 3 3" },
+  { key: "profile", label: "Profile", title: "Your details, preferences, race, gear and connected apps", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" },
   { key: "info", label: "Credits", title: "Where the app's data comes from", icon: "M12 11v6M12 7.5v.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" },
 ];
 
@@ -146,7 +148,7 @@ function BottomNav() {
       {item("training", "Training", icon("training"), view === "training" && !coachOpen, () => go("training"))}
       {item("coach", "AI Coach", ICON.coach, coachOpen, () => setAppState({ coachOpen: !coachOpen }))}
       {item("routes", "Routes", icon("routes"), view === "routes" && !coachOpen, () => go("routes"))}
-      {item("account", user ? "Account" : "Sign in", ICON.account, false, () => getService("account")?.open(),
+      {item("profile", "Profile", ICON.account, view === "profile" && !coachOpen, () => go("profile"),
         user ? (user.photoURL ? <img className="bn-avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <span className="bn-avatar" aria-hidden="true">{initial}</span>) : undefined)}
     </nav>
   );
@@ -183,8 +185,35 @@ export function AppShell() {
           <SlotTarget name="planner.layers" />
         </View>
         <View name="training">
-          <div className="page-head"><h2>Training</h2><p className="hint">Readiness, load, trends, predictions and records from Garmin.</p></div>
+          <div className="page-head"><h2>Training</h2><p className="hint">Your plan, then readiness, load, trends, predictions and records from your devices.</p></div>
+          <SlotTarget name="training.plan" />
           <SlotTarget name="training.panel" />
+        </View>
+        <View name="profile">
+          <div className="page-head"><h2>Profile</h2><p className="hint">The coach reads this every chat. Saved to your account when you’re signed in.</p></div>
+          <div className="pf-page">
+            <section className="card pf-card" aria-labelledby="pf-h-personal">
+              <h3 className="pf-card-h" id="pf-h-personal">Personal details and account</h3>
+              <SlotTarget name="profile.account" />
+              <SlotTarget name="profile.personal" />
+            </section>
+            <section className="card pf-card" aria-labelledby="pf-h-prefs">
+              <h3 className="pf-card-h" id="pf-h-prefs">Preferences</h3>
+              <SlotTarget name="profile.preferences" />
+            </section>
+            <section className="card pf-card" aria-labelledby="pf-h-race">
+              <h3 className="pf-card-h" id="pf-h-race">Race</h3>
+              <SlotTarget name="profile.race" />
+            </section>
+            <section className="card pf-card" aria-labelledby="pf-h-gear">
+              <h3 className="pf-card-h" id="pf-h-gear">Gear</h3>
+              <SlotTarget name="profile.gear" />
+            </section>
+            <section className="card pf-card pf-wide-card" aria-labelledby="pf-h-apps">
+              <h3 className="pf-card-h" id="pf-h-apps">Connected apps and devices</h3>
+              <SlotTarget name="profile.connections" />
+            </section>
+          </div>
         </View>
         <View name="info">
           <div className="page-head"><h2 id="h-credits">Credits</h2><p className="hint">Where Cyclical's maps, weather, routes and facilities data come from.</p></div>
@@ -209,6 +238,7 @@ export function AppShell() {
       <Coach />
       <Account />
       <Training />
+      <Gear />
     </SlotProvider>
   );
 }

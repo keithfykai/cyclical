@@ -16,11 +16,11 @@ const day = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T00:00:0
 
 function openProfile() {
   getCoachEngine().setOpen(true);
-  getCoachEngine().setTab("profile");
+  getCoachEngine().setOpen(false); openView("profile");
 }
 
 export function Race() {
-  const connected = useAppState((s) => s.garmin.connected);
+  const connected = useAppState((s) => s.garmin.connected || !!s.garmin.intervals);
   const { activities } = useTrainingData();
   const profile = coachProfileAndPlan().profile;
   const today = sgDate(Date.now());

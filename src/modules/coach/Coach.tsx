@@ -8,7 +8,8 @@ import { getService, registerService, useAppState } from "../../app/store.ts";
 import { CoachEngine, getCoachEngine } from "./coachEngine.ts";
 import { CHIPS, THUMB } from "./labels.ts";
 import { PlanCard, PlanUpdateCard } from "./PlanCard.tsx";
-import { ProfileView } from "./ProfileView.tsx";
+import { PersonalSection, PlanSection, PreferencesSection, RaceSection } from "./ProfileView.tsx";
+import { openView } from "../../app/views.ts";
 import { ChatHistoryView } from "./ChatHistory.tsx";
 import { SeasonSavedCard } from "./SeasonCard.tsx";
 import * as L from "../../lib/index.ts";
@@ -55,6 +56,11 @@ export function Coach() {
       <InSlot name="coach.panel">
         <CoachPanel engine={engine} open={open} onClose={() => { engine.setOpen(false); btnRef.current?.focus(); }} />
       </InSlot>
+      {/* The profile lives on the Profile page, the plan on the Training page. */}
+      <InSlot name="profile.personal"><PersonalSection engine={engine} /></InSlot>
+      <InSlot name="profile.preferences"><PreferencesSection engine={engine} /></InSlot>
+      <InSlot name="profile.race"><RaceSection engine={engine} /></InSlot>
+      <InSlot name="training.plan"><PlanSection engine={engine} /></InSlot>
     </>
   );
 }
@@ -75,13 +81,13 @@ function Sparkle() {
 }
 
 function CoachPanel({ engine, open, onClose }: { engine: CoachEngine; open: boolean; onClose: () => void }) {
-  const refs = { chat: useRef<HTMLButtonElement>(null), history: useRef<HTMLButtonElement>(null), profile: useRef<HTMLButtonElement>(null) };
+  const refs = { chat: useRef<HTMLButtonElement>(null), history: useRef<HTMLButtonElement>(null) };
   const chat = engine.tab === "chat";
-  const TABS = ["chat", "history", "profile"] as const;
+  const TABS = ["chat", "history"] as const;
 
   const onTabsKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const i = TABS.indexOf(engine.tab);
+    const i = Math.max(0, TABS.indexOf(engine.tab as (typeof TABS)[number]));
     const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
     engine.setTab(next);
     refs[next].current?.focus();
@@ -104,11 +110,10 @@ function CoachPanel({ engine, open, onClose }: { engine: CoachEngine; open: bool
       <div className="coach-tabs" role="tablist" aria-label="AI Coach" onKeyDown={onTabsKey}>
         {tab("chat", "coachTabChat", "coachChatView", "Chat")}
         {tab("history", "coachTabHistory", "coachHistoryView", "History")}
-        {tab("profile", "coachTabProfile", "coachProfileView", "My profile")}
+        <button type="button" className="coach-tab-link" onClick={() => { onClose(); openView("profile"); }}>My profile ↗</button>
       </div>
       <ChatView engine={engine} open={open} hidden={!chat} />
       <ChatHistoryView engine={engine} hidden={engine.tab !== "history"} />
-      <ProfileView engine={engine} hidden={engine.tab !== "profile"} />
     </section>
   );
 }

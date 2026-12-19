@@ -9,6 +9,7 @@ import * as L from "../../lib/index.ts";
 import type { ChatMessage, Hazard, LiveStatusForModel, Plan, PlanChange, PlanCheckContext, PlanIssue, PlanSession, Profile, Season, WeekPlan } from "../../lib/index.ts";
 import { CFG } from "../../config.ts";
 import { getService, setAppState } from "../../app/store.ts";
+import { openView } from "../../app/views.ts";
 import type { CoachService, CoachState } from "../../app/types.ts";
 import { STORAGE_KEYS, readStorage, writeStorage } from "../../shared/storage.ts";
 import { isPhone } from "../../shared/html.ts";
@@ -209,7 +210,19 @@ export class CoachEngine {
     s.view = s.view.slice(-KEEP_VIEW);
     writeStorage(STORAGE_KEYS.coach, JSON.stringify(s));
     if (notify) getService("account")?.changed("coach");
-    if (this.tab === "profile") this.renderProfile();
+    this.syncProfileForms();
+  }
+  /** The profile as the Profile page's forms last showed it. */
+  private profileJson = "";
+  /**
+   * When the profile changed from outside the forms (the coach, another device, a cleared race),
+   * remount them so they show it. A form's own save doesn't, so typing in another section stays.
+   */
+  private syncProfileForms(): void {
+    const j = JSON.stringify(this.s.profile || {});
+    if (j === this.profileJson) return;
+    this.profileJson = j;
+    this.renderProfile();
   }
 
   // ---------- Panel and tabs ----------
@@ -222,8 +235,10 @@ export class CoachEngine {
     }
   }
   setTab(next: Tab): void {
+    // The profile moved to its own page; the plan to the Training page.
+    if (next === "profile") { setAppState({ coachOpen: false }); openView("training"); return; }
     this.tab = next;
-    if (next === "profile") this.renderProfile(); else this.render();
+    this.render();
   }
   setDraft(text: string): void {
     this.draft = text;
@@ -492,10 +507,8 @@ export class CoachEngine {
     const next = L.normalizeProfile(was, update);
     this.noteSettingChange(was, next);
     this.s.profile = next;
-    const tab = this.tab;
-    this.tab = "chat"; // save() would re-render (and so reset) the profile form
+    this.profileJson = JSON.stringify(next); // don't reset the preferences form being filled in
     this.save();
-    this.tab = tab;
     this.bump();
   }
   private noteSettingChange(was: Profile | null, next: Profile): void {
@@ -531,7 +544,8 @@ export class CoachEngine {
   }
 
   // ---------- My profile ----------
-  saveProfile(update: Record<string, unknown>): void {
+  /** Save part of the profile (one section's fields); returns the message for that section. */
+  saveProfile(update: Record<string, unknown>): string {
     const was = this.s.profile;
     const next = L.normalizeProfile(was, update);
     this.noteSettingChange(was, next);
@@ -540,10 +554,10 @@ export class CoachEngine {
       return typeof u === "string" && u && next[k] !== u.replace(/^0(\d)/, "$1");
     });
     this.s.profile = next;
-    this.tab = "chat"; // save() re-renders the profile tab; render it once below with the message instead
+    this.profileJson = JSON.stringify(next); // the saving form already shows it: don't remount
     this.save();
-    this.tab = "profile";
-    this.renderProfile(skipped.length ? "Saved. Paces need the form min:sec, e.g. 5:00, so those weren’t changed." : "Saved ✓");
+    this.bump();
+    return skipped.length ? "Saved. Paces need the form min:sec, e.g. 5:00, so those weren’t changed." : "Saved ✓";
   }
 
   // ---------- Race picker ----------
@@ -874,7 +888,7 @@ export class CoachEngine {
     };
     this.save(false);
     this.render();
-    if (this.tab === "profile") this.renderProfile();
+    this.syncProfileForms();
     return true;
   }
   /** Forget everything, e.g. after signing out on a shared device. */
@@ -883,7 +897,7 @@ export class CoachEngine {
     writeStorage(STORAGE_KEYS.coach, null);
     writeStorage(STORAGE_KEYS.autoAdapted, null);
     this.render();
-    if (this.tab === "profile") this.renderProfile();
+    this.syncProfileForms();
   }
 
   service(): CoachService {

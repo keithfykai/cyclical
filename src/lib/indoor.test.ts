@@ -80,14 +80,13 @@ describe("changing the preference with a saved plan", () => {
 
   it("saves from the buttons at once without resetting the profile form", () => {
     const e = new CoachEngine("https://coach.test/chat");
-    e.tab = "profile";
     const form = e.profileKey;
     e.setSettings({ ride_setting: "indoor" });
     e.setSettings({ run_setting: "outdoor", indoor_trainer: true });
     expect(e.s.profile).toEqual({ ride_setting: "indoor", run_setting: "outdoor", indoor_trainer: true });
     e.setSettings({ ride_setting: "" });
     expect(e.s.profile).not.toHaveProperty("ride_setting");
-    expect([e.tab, e.profileKey]).toEqual(["profile", form]);
+    expect(e.profileKey).toBe(form);
     e.saveProfile({ name: "Ann" }); // the form no longer sends them, so it must keep them
     expect(e.s.profile).toMatchObject({ name: "Ann", run_setting: "outdoor", indoor_trainer: true });
   });

@@ -9,6 +9,7 @@ import { racesResponse, refreshRaces, refreshRacesIfStale } from "./races.js";
 import { cronJobs } from "./crons.js";
 import { REFUSAL, cleanMessages, detectInjection, leaksPrompt, screenHistory, userText } from "./guardrails.js";
 import { handleGarmin } from "./garmin.js";
+import { handleIntervals, handleIntervalsKey } from "./intervals.js";
 import { GarminKeyError, authenticate, handleGarminKey } from "./garminKeys.js";
 import { providerConfig, buildModelRequest } from "./provider.js";
 
@@ -28,6 +29,9 @@ export default {
     // Garmin Personal API passthrough (allow-listed paths only; handles its own preflight).
     // The signed-in account's Garmin key, stored encrypted on the Worker (handles its own preflight).
     if (pathname === "/garmin-key") return handleGarminKey(request, env, cors);
+    // Intervals.icu (COROS, WHOOP, Polar, Suunto, Wahoo, Oura… via the athlete's Intervals account).
+    if (pathname === "/intervals-key") return handleIntervalsKey(request, env, cors);
+    if (pathname.startsWith("/intervals/")) return handleIntervals(request, env, cors);
     if (pathname === "/garmin" || pathname.startsWith("/garmin/")) return handleGarmin(request, cors, fetch, env);
     if (request.method === "OPTIONS") return new Response(null, { status: cors ? 204 : 403, headers: cors || {} });
     if (pathname === "/incidents" && request.method === "GET") return incidents(request, env, cors);

@@ -3,10 +3,12 @@
 // The logic lives in accountEngine.ts.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { InSlot } from "../../app/slots.tsx";
+import { openView } from "../../app/views.ts";
 import { registerService } from "../../app/store.ts";
 import * as L from "../../lib/index.ts";
 import { AccountEngine, getAccountEngine } from "./accountEngine.ts";
 import { GarminKeyCard } from "../training/GarminKeyCard.tsx";
+import { IntervalsCard } from "../training/IntervalsCard.tsx";
 import { HomeField } from "../conditions/HomeField.tsx";
 
 function useAccountEngine(): AccountEngine {
@@ -54,11 +56,14 @@ export function Account() {
           className={u ? "account-btn signed-in" : "account-btn"}
           aria-label={u ? `Account: ${u.email || u.displayName || "signed in"}` : "Sign in"}
           title={u ? u.email || "" : ""}
-          onClick={() => engine.openDialog()}
+          onClick={() => (u ? openView("profile") : engine.openDialog())}
         >
           {u ? (u.photoURL ? <img src={u.photoURL} alt="" referrerPolicy="no-referrer" /> : <span className="avatar" aria-hidden="true">{engine.initial()}</span>) : "Sign in"}
         </button>
       </InSlot>
+      {/* Profile › Personal details and account; Profile › Connected apps. */}
+      <InSlot name="profile.account"><AccountCard engine={engine} /></InSlot>
+      <InSlot name="profile.connections"><Connections engine={engine} /></InSlot>
       <InSlot name="account.dialog">
         <dialog
           className="auth-dialog" id="authDialog" aria-labelledby="authTitle" ref={dlgRef}
@@ -96,28 +101,12 @@ function AuthBody({ engine }: { engine: AccountEngine }) {
     return <><h2 id="authTitle">Sign in</h2><p className="hint">Loading…</p></>;
   }
   if (user) {
+    // Signed in: the account lives on the Profile page now.
     return (
       <>
-        <h2 id="authTitle">Your account</h2>
-        <div className="auth-user">
-          <span className="avatar big" aria-hidden="true">{engine.initial()}</span>
-          <div>
-            <strong>{user.displayName || user.email || "Signed in"}</strong>
-            {user.displayName && user.email ? <span>{user.email}</span> : null}
-            <span id="authStatus" className={engine.syncError ? "auth-status error" : "auth-status"}>{engine.statusText()}</span>
-          </div>
-        </div>
-        <p className="hint">Your coach profile, training plan, coach chat and home are saved to your account and follow you to any device you sign in on.</p>
-        {/* New: the profile (home address and Garmin), for signed-in accounts only. */}
-        <section className="auth-profile" aria-labelledby="authProfileTitle">
-          <h3 id="authProfileTitle">Profile</h3>
-          <HomeField />
-          <div className="auth-garmin"><GarminKeyCard /></div>
-        </section>
-        <TelegramSection engine={engine} />
-        <Note engine={engine} />
-        <button type="button" className="secondary" data-act="signout" disabled={busy} onClick={() => { if (!busy) void engine.signOut(); }}>Sign out</button>
-        <p className="hint small">Signing out removes this data from this browser. It stays in your account.</p>
+        <h2 id="authTitle">You’re signed in</h2>
+        <p className="hint">Your details, preferences, race, gear and connected apps are on your Profile page.</p>
+        <button type="button" className="primary" data-act="signout" onClick={() => { engine.closeDialog?.(); openView("profile"); }}>Open my profile</button>
       </>
     );
   }
@@ -179,4 +168,46 @@ function TelegramSection({ engine }: { engine: AccountEngine }) {
     );
   }
   return <div className="auth-telegram"><h3>Morning messages</h3>{inner}</div>;
+}
+
+/** Profile › Personal details and account: who's signed in, sync, home, sign out (or sign in). */
+function AccountCard({ engine }: { engine: AccountEngine }) {
+  const { user, busy } = engine;
+  if (!user) {
+    return (
+      <div className="pf-account signed-out">
+        <p><b>Sign in</b> to save your profile, plan and coach chat to your account, use the AI Coach, and connect your devices.</p>
+        <button type="button" className="primary" onClick={() => engine.openDialog()}>Sign in or create an account</button>
+      </div>
+    );
+  }
+  return (
+    <div className="pf-account">
+      <div className="auth-user">
+        {user.photoURL ? <img className="avatar big" src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <span className="avatar big" aria-hidden="true">{engine.initial()}</span>}
+        <div>
+          <strong>{user.displayName || user.email || "Signed in"}</strong>
+          {user.displayName && user.email ? <span>{user.email}</span> : null}
+          <span className={engine.syncError ? "auth-status error" : "auth-status"}>{engine.statusText()}</span>
+        </div>
+        <button type="button" className="secondary small-btn pf-signout" disabled={busy} onClick={() => { if (!busy) void engine.signOut(); }}>Sign out</button>
+      </div>
+      <Note engine={engine} />
+      <HomeField />
+    </div>
+  );
+}
+
+/** Profile › Connected apps and devices. */
+function Connections({ engine }: { engine: AccountEngine }) {
+  const uid = engine.user?.uid;
+  useEffect(() => { if (uid) void engine.refreshTelegram(); }, [uid, engine]);
+  if (!engine.user) return <p className="hint">Sign in to connect Garmin, Intervals.icu and Telegram.</p>;
+  return (
+    <div className="pf-apps">
+      <div className="pf-app"><GarminKeyCard /></div>
+      <div className="pf-app"><IntervalsCard /></div>
+      <div className="pf-app"><TelegramSection engine={engine} /></div>
+    </div>
+  );
 }

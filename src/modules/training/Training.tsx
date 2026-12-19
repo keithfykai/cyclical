@@ -4,6 +4,7 @@
 // Owns slots training.panel and activities.feed (the app's default view). Garmin is a signed-in
 // feature: the key lives in the account dialog's profile section. Writes store.garmin. Registers the "training" service and a coach
 // context provider.
+import { INTERVALS_STALE_MS, getIntervals, setIntervalsAccount, syncIntervals } from "./intervalsSync.ts";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { getAppState, registerService, useAppState } from "../../app/store.ts";
 import type { DailyWellness, Readiness } from "../../app/types.ts";
@@ -51,7 +52,7 @@ const SPORT_EMOJI: Record<string, string> = { ride: "🚴", run: "🏃", swim: "
 
 function currentSummary() {
   const g = getAppState().garmin;
-  if (!g.connected) return null;
+  if (!g.connected && !g.intervals) return null;
   return buildCoachSummary({ activities: getTrainingData().activities, wellness: g.wellness, readiness: g.readiness });
 }
 
@@ -72,7 +73,7 @@ function useAutoAdapt(): void {
 
 /** Every synced workout against the coach's plan, or null when Garmin isn't connected. */
 function currentLog() {
-  if (!getAppState().garmin.connected) return null;
+  if (!getAppState().garmin.connected && !getAppState().garmin.intervals) return null;
   const sessions = allPlanSessions(coachProfileAndPlan().plan);
   return { sessions, log: buildWorkoutLog(getTrainingData().activities, sessions, todaySg()) };
 }
@@ -81,11 +82,16 @@ export function Training() {
   // Restore, auto-sync when stale (and when the tab comes back), and register with the coach.
   // Garmin follows the signed-in account (and is off when signed out).
   const uid = useAppState((s) => s.user?.uid ?? null);
-  useEffect(() => { setGarminAccount(uid); }, [uid]);
+  useEffect(() => { setGarminAccount(uid); void setIntervalsAccount(uid); }, [uid]);
   useAutoAdapt();
 
   useEffect(() => {
-    const onVis = () => { if (document.visibilityState === "visible" && getAppState().garmin.connected && isStale()) void syncGarmin(); };
+    const onVis = () => {
+      if (document.visibilityState !== "visible") return;
+      if (getAppState().garmin.connected && isStale()) void syncGarmin();
+      const iv = getIntervals();
+      if (iv.status?.connected && (!iv.lastSync || Date.now() - iv.lastSync > INTERVALS_STALE_MS)) void syncIntervals();
+    };
     document.addEventListener("visibilitychange", onVis);
     const timer = setInterval(onVis, 5 * 60_000); // an open page picks up new workouts too
     const offService = registerService("training", {
@@ -95,7 +101,7 @@ export function Training() {
       },
       sync: () => syncGarmin(),
       actual: () => {
-        if (!getAppState().garmin.connected) return null;
+        if (!getAppState().garmin.connected && !getAppState().garmin.intervals) return null;
         const { activities } = getTrainingData();
         const byDate = activitiesByDate(activities);
         return { isDone: (s) => isSessionDone(s, byDate.get(s.date)), hours: (from, to) => actualHours(activities, from, to) };
@@ -117,7 +123,7 @@ export function Training() {
     return () => { document.removeEventListener("visibilitychange", onVis); clearInterval(timer); offService(); offContext(); };
   }, []);
 
-  const connected = useAppState((s) => s.garmin.connected);
+  const connected = useAppState((s) => s.garmin.connected || !!s.garmin.intervals);
   const readiness = useAppState((s) => s.garmin.readiness);
   const wellness = useAppState((s) => s.garmin.wellness);
   const { activities } = useTrainingData();

@@ -16,6 +16,7 @@ import type { User } from "firebase/auth";
 import * as L from "../../lib/index.ts";
 import { CFG } from "../../config.ts";
 import { getAppState, getService, setAppState } from "../../app/store.ts";
+import { openView } from "../../app/views.ts";
 import { STORAGE_KEYS, readJson, readStorage, writeStorage } from "../../shared/storage.ts";
 import { todaySG } from "../coach/appContext.ts";
 import type { AccountService, CoachState, Place, ServiceName } from "../../app/types.ts";
@@ -110,6 +111,8 @@ export class AccountEngine {
     for (const l of [...this.listeners]) l();
   }
   private dialogOpen(): boolean { return !!this.dialog && this.dialog.isOpen(); }
+  /** The account is on screen: the sign-in dialog, or the Profile page. */
+  private accountShown(): boolean { return this.dialogOpen() || getAppState().view === "profile"; }
   /** account.js renderDialog(): rebuilds the form. */
   private renderDialog(): void { this.formKey++; this.bump(); }
   private renderAll(): void {
@@ -367,9 +370,9 @@ export class AccountEngine {
   }
 
   private async checkTelegram(): Promise<void> {
-    if (!this.user || !this.tgLink || !this.dialogOpen() || Date.now() > this.tgLink.expires) {
+    if (!this.user || !this.tgLink || !this.accountShown() || Date.now() > this.tgLink.expires) {
       clearInterval(this.tgPoll);
-      if (this.tgLink && Date.now() > this.tgLink.expires) { this.tgLink = null; if (this.dialogOpen()) this.renderDialog(); }
+      if (this.tgLink && Date.now() > this.tgLink.expires) { this.tgLink = null; this.renderDialog(); }
       return;
     }
     try {
@@ -423,7 +426,7 @@ export class AccountEngine {
   }
 
   // Reopening the dialog picks up a link made while it was closed, and resumes waiting for one.
-  private async refreshTelegram(): Promise<void> {
+  async refreshTelegram(): Promise<void> {
     if (!this.user || !this.ready || !this.telegramBot || !this.fb) return;
     if (this.tgLink && Date.now() < this.tgLink.expires) {
       clearInterval(this.tgPoll);
@@ -439,6 +442,8 @@ export class AccountEngine {
       }
     } catch { /* keep what we have */ }
   }
+
+  closeDialog(): void { this.dialog?.close(); }
 
   openDialog(): void {
     this.notice = null;
@@ -459,7 +464,8 @@ export class AccountEngine {
       changed: (kind) => this.changed(kind),
       planCleared: (what) => this.planCleared(what),
       refresh: () => this.refresh(),
-      open: () => this.openDialog(),
+      // Signed in, "your account" is the Profile page; signed out, the sign-in dialog.
+      open: () => (this.user ? openView("profile") : this.openDialog()),
       getIdToken: (forceRefresh) => this.getIdToken(forceRefresh),
     };
   }

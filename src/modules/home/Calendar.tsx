@@ -77,7 +77,7 @@ function sessionAmount(s: PlanSession): string {
 }
 
 export function TrainingCalendar({ onOpenActivity }: { onOpenActivity?: (id: string) => void } = {}) {
-  const connected = useAppState((s) => s.garmin.connected);
+  const connected = useAppState((s) => s.garmin.connected || !!s.garmin.intervals);
   const { activities } = useTrainingData();
   const plan = useCoachPlan();
   const today = useToday();

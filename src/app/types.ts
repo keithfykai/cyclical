@@ -281,7 +281,10 @@ export interface ActivitySummary {
   lastActivity: { date: string; sport: GarminSport; name: string; km: number; minutes: number } | null;
 }
 export interface GarminState {
+  /** Garmin is connected (its own key and sync). */
   connected: boolean;
+  /** Intervals.icu is connected: its activities and health days are merged into the same data. */
+  intervals?: boolean;
   syncing: boolean;
   lastSync: number | null;
   error: string | null;
@@ -293,7 +296,7 @@ export interface GarminState {
 // ---------- The store ----------
 
 /** Which section fills the side panel. Activities is the default; the rest open from the top bar. */
-export type PanelView = "activities" | "routes" | "training" | "info";
+export type PanelView = "activities" | "routes" | "training" | "profile" | "info";
 
 export interface AppState {
   /** The side panel's section (top-bar buttons switch it). */
@@ -526,6 +529,13 @@ export type SlotName =
   | "conditions.bailouts"   // #bailBox
   | "planner.save"          // Save the selected route to the account (under Download GPX)
   | "planner.saved"         // Saved routes card (Routes)
+  | "training.plan"         // The coach's training plan (Training page, top)
+  | "profile.personal"      // Profile › Personal details (coach: name, age)
+  | "profile.account"       // Profile › Account (sign-in, sync, home, sign out)
+  | "profile.preferences"   // Profile › Preferences (coach)
+  | "profile.race"          // Profile › Race (coach)
+  | "profile.gear"          // Profile › Gear
+  | "profile.connections"   // Profile › Connected apps (Garmin, Intervals.icu, Telegram)
   | "planner.elevation"     // Elevation sub-head, #profile canvas, Download GPX
   // back in the side panel:
   | "training.panel"        // NEW: readiness / Garmin / training card(s), after #results

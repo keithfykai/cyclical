@@ -26,7 +26,7 @@ type RingKey = "status" | "ready" | "race";
 /** Everything the dashboard shows, worked out once per change. */
 function useDash() {
   const plan = useCoachPlan();
-  const connected = useAppState((s) => s.garmin.connected);
+  const connected = useAppState((s) => s.garmin.connected || !!s.garmin.intervals);
   const readiness = useAppState((s) => s.garmin.readiness);
   const wellness = useAppState((s) => s.garmin.wellness);
   const { activities } = useTrainingData();

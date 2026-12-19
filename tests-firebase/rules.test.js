@@ -188,3 +188,18 @@ test("there are only 20 chat slots, and past chats stay private and well-formed"
   ]) assert.equal(await write(a.token, `users/${a.uid}/chats/h03`, bad), 403);
   assert.equal(await write(a.token, `users/${a.uid}/chats/h03`, pastChat, { stamp: false }), 403);
 });
+
+// ---------- Gear: users/{uid}/gear/list ----------
+test("an athlete can save and read their own gear list; nobody else can, and it stays small", async () => {
+  const a = await signUp(), b = await signUp();
+  const data = JSON.stringify([{ id: "g1", name: "Pegasus 41", kind: "shoes", sport: "run", startKm: 120, since: "2026-12-01", limitKm: 700, primary: true, retired: false }]);
+  assert.equal(await write(a.token, `users/${a.uid}/gear/list`, { data }), 200);
+  assert.equal(await read(a.token, `users/${a.uid}/gear/list`), 200);
+  assert.equal(await read(b.token, `users/${a.uid}/gear/list`), 403);
+  assert.equal(await write(b.token, `users/${a.uid}/gear/list`, { data }), 403);
+  assert.equal(await read(null, `users/${a.uid}/gear/list`), 403);
+  assert.equal(await write(a.token, `users/${a.uid}/gear/other`, { data }), 403);
+  assert.equal(await write(a.token, `users/${a.uid}/gear/list`, { data: "x".repeat(20001) }), 403);
+  assert.equal(await write(a.token, `users/${a.uid}/gear/list`, { data, extra: 1 }), 403);
+  assert.equal(await write(a.token, `users/${a.uid}/gear/list`, { data }, { stamp: false }), 403);
+});

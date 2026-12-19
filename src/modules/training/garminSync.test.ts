@@ -8,7 +8,8 @@ vi.mock("../../config.ts", () => ({
 import { getAppState, registerService } from "../../app/store.ts";
 import type { AccountService } from "../../app/types.ts";
 import { GARMIN_KEYS, legacyApiKeyKey } from "../../services/garmin/config.ts";
-import { connectGarmin, disconnectGarmin, getTrainingData, setGarminAccount, syncGarmin } from "./garminSync.ts";
+import { connectGarmin, disconnectGarmin, dropDeviceData, getTrainingData, mergeDeviceData, setGarminAccount, syncGarmin } from "./garminSync.ts";
+import type { TrainingActivity } from "../../services/garmin/types.ts";
 
 const KEY_URL = "https://coach.test/garmin-key";
 let store: Map<string, string>;
@@ -147,5 +148,41 @@ describe("garmin connection from the account", () => {
     expect(await disconnectGarmin()).toBe(false);
     expect(getAppState().garmin.connected).toBe(true);
     expect(getAppState().garmin.error).toMatch(/Try again/);
+  });
+});
+
+describe("other sources (Intervals.icu)", () => {
+  const act = (id: string, source: "garmin" | "intervals", type: TrainingActivity["type"], startTime: number, distance = 10): TrainingActivity =>
+    ({ id, name: id, type, startTime, endTime: startTime + 3600_000, distance, duration: 3600, avgPace: 360, source });
+
+  it("adds its workouts without doubling ones Garmin has, fills health gaps only, and can be removed", async () => {
+    signIn();
+    const t = Date.parse("2026-12-19T22:00:00Z");
+    mergeDeviceData("intervals", [act("icu:1", "intervals", "running", t)], [{ date: "2026-12-19", hrv: 70, sleepSeconds: 27000 }], t + 3600_000);
+    expect(getTrainingData().activities.map((a) => a.id)).toEqual(["icu:1"]);
+    expect(getAppState().garmin.wellness).toEqual([{ date: "2026-12-19", hrv: 70, sleepSeconds: 27000 }]);
+    // Merging again replaces its own copy rather than adding another.
+    mergeDeviceData("intervals", [act("icu:1", "intervals", "running", t), act("icu:2", "intervals", "cycling", t + 86_400_000)], [], t + 2 * 86_400_000);
+    expect(getTrainingData().activities.map((a) => a.id).sort()).toEqual(["icu:1", "icu:2"]);
+    dropDeviceData("intervals");
+    expect(getTrainingData().activities).toEqual([]);
+  });
+
+  it("Garmin's copy wins: an Intervals.icu copy of the same workout (same sport, within 3 minutes) is dropped", async () => {
+    keyStatus = { connected: true, last4: "beef", savedAt: 1 };
+    const t = Date.now() - 86_400_000;
+    signIn();
+    await vi.waitFor(() => expect(getAppState().garmin.connected).toBe(true));
+    await vi.waitFor(() => expect(getAppState().garmin.syncing).toBe(false));
+    // Intervals.icu first, then Garmin's own sync brings the same run (trail run, 1 minute later).
+    mergeDeviceData("intervals", [act("icu:9", "intervals", "running", t), act("icu:10", "intervals", "cycling", t + 7_200_000)], []);
+    proxy = (url) => (url.includes("activitylist")
+      ? json([{ activityId: 555, activityName: "Trail run", activityType: { typeKey: "trail_running" }, beginTimestamp: t + 60_000, distance: 10000, duration: 3600 }])
+      : json([]));
+    await syncGarmin({ forceFullSync: true });
+    expect(getTrainingData().activities.map((a) => a.id).sort()).toEqual(["garmin_555", "icu:10"]);
+    // And merging Intervals again doesn't bring its copy back.
+    mergeDeviceData("intervals", [act("icu:9", "intervals", "running", t)], []);
+    expect(getTrainingData().activities.map((a) => a.id).sort()).toEqual(["garmin_555", "icu:10"]);
   });
 });

@@ -77,11 +77,11 @@ describe("the coach's chats", () => {
     expect(today.s.session).toBe("old");
 
     const e = seeded(yesterday);
-    e.setTab("profile");
+    e.setTab("history");
     e.setOpen(true);
     expect(H.archiveChat).toHaveBeenCalledTimes(1);
     expect(e.s.view).toEqual([]);
-    expect(e.tab).toBe("profile"); // stays where the athlete was
+    expect(e.tab).toBe("history"); // stays where the athlete was
   });
 
   it("New chat puts the conversation away; reopening a past chat puts the current one away first", async () => {

@@ -65,7 +65,7 @@ function useToday(): string {
 
 export function HealthCards() {
   const wellness = useAppState((s) => s.garmin.wellness);
-  const connected = useAppState((s) => s.garmin.connected);
+  const connected = useAppState((s) => s.garmin.connected || !!s.garmin.intervals);
   const today = useToday();
   const [open, setOpen] = useState<Key | null>(null);
   const [range, setRange] = useState<Range>(7);

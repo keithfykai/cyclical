@@ -47,7 +47,7 @@ export function GarminPrompt({ what }: { what: string }) {
 }
 
 export function ActivitiesFeed() {
-  const connected = useAppState((s) => s.garmin.connected);
+  const connected = useAppState((s) => s.garmin.connected || !!s.garmin.intervals);
   const syncing = useAppState((s) => s.garmin.syncing);
   const lastSync = useAppState((s) => s.garmin.lastSync);
   const error = useAppState((s) => s.garmin.error);
