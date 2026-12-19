@@ -12,3 +12,4 @@ export * from "./coach.ts";
 export * from "./account.ts";
 export * from "./zwift.ts";
 export * from "./polyline.ts";
+export * from "./garminWorkout.ts";

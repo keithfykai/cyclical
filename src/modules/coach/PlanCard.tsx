@@ -4,6 +4,7 @@ import type { Plan, PlanChange } from "../../lib/index.ts";
 import { useService } from "../../app/store.ts";
 import type { CoachEngine, PlanSource } from "./coachEngine.ts";
 import { SPORT_EMOJI, TIME_LABEL, shortDay } from "./labels.ts";
+import { GarminWorkout } from "./GarminWorkout.tsx";
 import { ZwiftRide } from "./ZwiftRide.tsx";
 import "./season.css"; // .plan-issues
 
@@ -70,11 +71,12 @@ export function PlanCard({ engine, plan, source }: { engine: CoachEngine; plan: 
               {facts ? <div className="pd-facts">{facts}</div> : null}
               {x.details ? <div className="pd-details">{x.details}</div> : null}
               {x.indoor_ride && !x.done ? <ZwiftRide session={x} ftp={engine.s.profile?.ftp_w} /> : null}
-              {actions.length ? (
+              {actions.length || (!x.done && L.garminWorkout(x)) ? (
                 <div className="pd-actions">
                   {actions.map((a, k) => (
                     <button type="button" className="secondary small-btn" key={k} onClick={() => engine.planAction(source, j, k)}>{a.label}</button>
                   ))}
+                  <GarminWorkout session={x} compact />
                 </div>
               ) : null}
             </li>

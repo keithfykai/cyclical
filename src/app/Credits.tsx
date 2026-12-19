@@ -4,7 +4,7 @@ const ext = { target: "_blank", rel: "noopener" } as const;
 
 /** The apps and services Cyclical connects to, and what each one does. */
 const WORKS_WITH: { name: string; tag: string; text: string }[] = [
-  { name: "Garmin Connect", tag: "Activities and health", text: "Add your Garmin Personal API key in your profile to sync rides, runs, swims and strength sessions, with splits and GPS tracks, plus sleep, HRV, resting heart rate, Body Battery and VO2 max. They power your training score, readiness, race predictions and the coach. The key is stored encrypted with your account." },
+  { name: "Garmin Connect", tag: "Activities and health", text: "Add your Garmin Personal API key in your profile to sync rides, runs, swims and strength sessions, with splits and GPS tracks, plus sleep, HRV, resting heart rate, Body Battery and VO2 max. They power your training score, readiness, race predictions and the coach. The key is stored encrypted with your account. Planned rides and runs also download as Garmin workout files (.fit) to copy onto your watch or Edge." },
   { name: "Telegram", tag: "Daily messages", text: "Connect the Cyclical bot from your account to get today’s session from your plan at about 5:30 every morning, with the weather. Send /today or /tomorrow any time, or /stop to unlink." },
   { name: "Zwift", tag: "Indoor rides", text: "Indoor rides suggest a similar workout from Zwift’s library, and you can download the coach’s exact session as a Zwift workout file (.zwo) to import on a Mac or PC. Zwift doesn’t offer a direct connection to apps like Cyclical yet." },
   { name: "Bike computers and watches", tag: "GPX", text: "Download any route as a GPX file to follow it on a Garmin, Wahoo, Hammerhead or other device that takes GPX routes." },

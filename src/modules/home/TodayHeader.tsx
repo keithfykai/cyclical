@@ -9,6 +9,7 @@ import { allPlanSessions } from "../../lib/coach.ts";
 import type { PlanSession } from "../../lib/coach.ts";
 import { Card } from "../../shared/Card.tsx";
 import { getCoachEngine } from "../coach/coachEngine.ts";
+import { GarminWorkout } from "../coach/GarminWorkout.tsx";
 import { ZwiftRide } from "../coach/ZwiftRide.tsx";
 import { forecast2h, nearestArea, shortForecast, wx24Record } from "../conditions/derive.ts";
 import { coachProfileAndPlan } from "../training/coachData.ts";
@@ -123,6 +124,7 @@ function SessionBlock({ session: x, others, done, onDone, fallback }: {
       {stats.length ? <dl className="hm-stats-row">{stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl> : null}
       {x.details ? <details className="hm-how"><summary>How to do it</summary><p className="hm-hero-text">{x.details}</p></details> : rest ? <p className="hm-hero-text">Recovery is part of the plan. Easy walking, stretching and sleep all count.</p> : null}
       {x.indoor_ride && !done ? <ZwiftRide session={x} ftp={coachProfileAndPlan().profile?.ftp_w} /> : null}
+      {!done ? <GarminWorkout session={x} /> : null}
       {others.length ? <p className="hm-hero-text">Also today: {others.map((o) => [o.title, mainAmount(o)].filter(Boolean).join(" ")).join(", ")}.</p> : null}
       {rest ? null : done === "garmin" ? (
         <p className="hm-done yes">Synced from Garmin. Nice work!</p>
