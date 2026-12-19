@@ -157,6 +157,7 @@ function RingDetail({ d, open, close }: { d: Dash; open: RingKey; close: () => v
 const WEEKDAY = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-SG", { weekday: "short", timeZone: "UTC" });
 /** "16 km", "1800 m" or "45 min" */
 const amount = (s: L.PlanSession) => s.sport === "brick" && (s.ride_km || s.run_km) ? `${[s.ride_km, s.run_km].filter(Boolean).join(" + ")} km` : s.distance_km ? `${s.distance_km} km` : s.swim_m ? `${s.swim_m} m` : s.duration_min ? `${s.duration_min} min` : "";
+const SPORT_ICON: Record<string, string> = { ride: "🚴", run: "🏃", swim: "🏊", brick: "🚴🏃", strength: "🏋️", rest: "😴" };
 const DAY_LETTER = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-SG", { weekday: "narrow", timeZone: "UTC" });
 type DayState = "done" | "missed" | "today" | "upcoming" | "rest" | "none";
 const STATUS_WORD: Record<DayState, string> = { done: "done", missed: "missed", today: "today", upcoming: "to come", rest: "rest day", none: "" };
@@ -188,8 +189,6 @@ function Week({ d }: { d: Dash }) {
   const done = work.filter((s) => sessionStatus(s, byDate.get(s.date) ?? [], d.today) === "done");
   // The plan week's own focus line ("Aerobic base, one long run"), when the coach gave one.
   const focus = L.planWeeks(d.plan).find((w) => { const [a, b] = L.weekRange(w); return a <= d.today && d.today <= b; })?.focus || "";
-  // The next three sessions not done yet, today included.
-  const next = rows.flatMap((r) => r.date >= d.today ? r.work.filter((s) => sessionStatus(s, byDate.get(s.date) ?? [], d.today) !== "done") : []).slice(0, 3);
   const hrs = (xs: L.PlanSession[]) => Math.round((xs.reduce((t, x) => t + L.sessionMinutes(x), 0) / 60) * 10) / 10;
   return (
     <Section title="This week" meta={`${done.length} of ${work.length} done`}>
@@ -207,12 +206,32 @@ function Week({ d }: { d: Dash }) {
         })}
       </ol>
       <div className="wd-hours"><div className="pg-bar"><i style={{ width: `${hrs(work) ? (hrs(done) / hrs(work)) * 100 : 0}%` }} /></div><span>{hrs(done)} of {hrs(work)} h</span></div>
-      {next.length ? (
-        <div className="wd-next">
-          <span className="wd-next-h">Coming up</span>
-          <ul>{next.map((s, i) => <li key={`${s.date}-${i}`}><span className="wd-when">{s.date === d.today ? "Today" : s.date === addDays(d.today, 1) ? "Tomorrow" : WEEKDAY(s.date)}</span><span className="wd-what">{s.title}</span><span className="wd-amt">{amount(s)}</span></li>)}</ul>
-        </div>
-      ) : <p className="wd-done-note">{done.length === work.length ? "Every session done this week. Nice work!" : "That’s the week. Rest up."}</p>}
+      {/* Every day of the week, Monday to Sunday, with what's planned and how it went. */}
+      <ol className="wd-days" aria-label="This week's plan, day by day">
+        {rows.map((r) => {
+          const items = r.list.length ? r.list : [null];
+          return (
+            <li key={r.date} className={`wd-row wd-${r.st}${r.date === d.today ? " is-today" : ""}`}>
+              <span className="wd-when">{r.date === d.today ? "Today" : WEEKDAY(r.date)}<small>{Number(r.date.slice(8))}</small></span>
+              <span className="wd-sessions">
+                {items.map((x, i) => {
+                  const st = x && x.sport !== "rest" ? sessionStatus(x, byDate.get(r.date) ?? [], d.today) : null;
+                  return (
+                    <span className={`wd-session${st ? ` is-${st}` : ""}`} key={i}>
+                      <span className="wd-icon" aria-hidden="true">{x ? SPORT_ICON[x.sport] ?? "•" : ""}</span>
+                      <span className="wd-what">{!x ? "Nothing planned" : x.sport === "rest" ? "Rest" : x.title}</span>
+                      {x && x.sport !== "rest" ? <span className="wd-amt">{amount(x)}</span> : null}
+                      {st === "done" ? <span className="wd-mark done" title="Done">✓<span className="sr-only"> done</span></span>
+                        : st === "missed" ? <span className="wd-mark missed" title="Missed">✕<span className="sr-only"> missed</span></span> : null}
+                    </span>
+                  );
+                })}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {work.length && done.length === work.length ? <p className="wd-done-note">Every session done this week. Nice work!</p> : null}
     </Section>
   );
 }
