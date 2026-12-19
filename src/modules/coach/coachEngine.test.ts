@@ -248,14 +248,35 @@ describe("plan history and checks in the engine", () => {
     expect(await e.runTool("set_session_done", { date: "2030-01-01", done: true })).toMatchObject({ ok: false });
   });
 
-  it("update_plan_sessions changes the stored week holding each date", async () => {
+  it("update_plan_sessions proposes; Accept changes the stored week holding each date", async () => {
     const e = engine();
     await e.runTool("save_week_plan", week("2026-12-14", "Now"));
     await e.runTool("save_week_plan", week("2027-08-02", "Peak"));
     const r = await e.runTool("update_plan_sessions", { reason: "Sore calf", sessions: [{ date: "2027-08-08", sport: "rest", title: "Rest the calf" }] });
-    expect(r).toMatchObject({ ok: true, saved: true, changes: [{ date: "2027-08-08", from: "Long run", to: "Rest: Rest the calf" }] });
+    expect(r).toMatchObject({ ok: true, saved: false, proposed: true, changes: [{ date: "2027-08-08", from: "Long run", to: "Rest: Rest the calf" }] });
+    expect(e.weeks[1].sessions.at(-1)?.sport).not.toBe("rest"); // nothing changes yet
+    const card = e.s.view.at(-1) as { type: string; id: string; status: string };
+    expect(card).toMatchObject({ type: "plan-update", status: "proposed" });
+    expect(e.acceptProposal(card.id)).toEqual([{ date: "2027-08-08", from: "Long run", to: "Rest: Rest the calf" }]);
     expect(e.weeks[1].sessions.at(-1)?.sport).toBe("rest");
+    expect(e.proposalStatus(card.id)).toBe("accepted");
+    expect(e.acceptProposal(card.id)).toBeNull(); // only once
     expect(e.currentPlan?.title).toBe("Now");
+  });
+
+  it("Reject keeps the plan; a proposal applies to the plan as it is when accepted", async () => {
+    const e = engine();
+    await e.runTool("save_week_plan", week("2027-08-02", "Peak"));
+    const before = JSON.stringify(e.weeks);
+    await e.runTool("update_plan_sessions", { reason: "Tired", sessions: [{ date: "2027-08-08", sport: "rest", title: "Rest" }] });
+    const a = (e.s.view.at(-1) as { id: string }).id;
+    e.rejectProposal(a);
+    expect(JSON.stringify(e.weeks)).toBe(before);
+    expect(e.proposalStatus(a)).toBe("rejected");
+    expect(e.acceptProposal(a)).toBeNull();
+    // Accepting from the Today card after the chat moved to History uses the kept sessions.
+    expect(e.acceptProposal("gone", [{ date: "2027-08-08", sport: "rest", title: "Rest" }] as never)).not.toBeNull();
+    expect(e.weeks[0].sessions.find((x) => x.date === "2027-08-08")?.sport).toBe("rest");
   });
 
   it("update_plan_sessions is only blocked by errors the change adds, not ones already in the week", async () => {
@@ -265,7 +286,7 @@ describe("plan history and checks in the engine", () => {
     expect(e.weeks).toHaveLength(1);
     // Easing a day must go through, though the week still has its old errors.
     const ease = await e.runTool("update_plan_sessions", { reason: "Feeling ill", sessions: [{ date: "2027-08-03", sport: "rest", title: "Rest" }] });
-    expect(ease).toMatchObject({ ok: true, saved: true });
+    expect(ease).toMatchObject({ ok: true, proposed: true });
     // A change that adds a new error (hard days back to back) is sent back, with a hint not to resend the week.
     const hard = await e.runTool("update_plan_sessions", { reason: "More work", sessions: [
       { date: "2027-08-05", sport: "run", title: "Intervals", duration_min: 60, intensity: "intervals" },

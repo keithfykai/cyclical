@@ -1,10 +1,11 @@
-// After a Garmin sync, has the coach adapt the plan to training the athlete did on their own, with
-// no tap needed. Each workout is handled once: ids are kept in this browser and, for other devices,
-// with the plan. The change is noted on the Today card with an Undo. If the coach can't be reached,
-// the card offers the manual buttons instead.
+// After a Garmin sync, has the coach look at training the athlete did on their own, with no tap
+// needed. Each workout is handled once: ids are kept in this browser and, for other devices, with
+// the plan. If the coach suggests changes, the Today card shows them with Accept and Reject: the
+// plan only changes when the athlete accepts. If the coach can't be reached, the card offers the
+// manual buttons instead.
 import { getAppState, getService } from "../../app/store.ts";
 import { allPlanSessions } from "../../lib/coach.ts";
-import type { PlanSession } from "../../lib/coach.ts";
+import type { PlanChange, PlanSession } from "../../lib/coach.ts";
 import { STORAGE_KEYS, readJson, writeStorage } from "../../shared/storage.ts";
 import { getCoachEngine } from "../coach/coachEngine.ts";
 import type { CoachEngine } from "../coach/coachEngine.ts";
@@ -25,6 +26,8 @@ export interface AdaptNotice {
   dates: string[];
   before: PlanSession[];
   after: PlanSession[];
+  /** The coach's suggestion, waiting for Accept or Reject (kept here too, in case its chat moves to History). */
+  proposal?: { id: string; changes: PlanChange[]; sessions: PlanSession[]; status: "proposed" | "accepted" | "rejected" };
 }
 
 let running = false;
@@ -68,12 +71,33 @@ export function changedDates(before: readonly PlanSession[], after: readonly Pla
 export function currentNotice(engine: CoachEngine = getCoachEngine()): AdaptNotice | null {
   const n = readJson<AdaptNotice>(STORAGE_KEYS.autoAdapted);
   if (!n || !Array.isArray(n.dates) || !Array.isArray(n.after) || !Array.isArray(n.workouts) || Date.now() - n.at > NOTICE_MS) return null;
+  if (n.proposal) {
+    // Accepted or rejected in the chat card counts too.
+    const there = engine.proposalStatus(n.proposal.id);
+    const status = there && there !== "proposed" ? there : n.proposal.status;
+    return status === "rejected" ? null : { ...n, proposal: { ...n.proposal, status } };
+  }
   const now = allPlanSessions(engine.currentPlan);
   return now.length && n.dates.every((d) => key(on(now, d)) === key(on(n.after, d))) ? n : null;
 }
 export function dismissNotice(): void {
   writeStorage(STORAGE_KEYS.autoAdapted, null);
   bump();
+}
+/** Accept the coach's suggestion from the Today card. */
+export function acceptAdapt(engine: CoachEngine = getCoachEngine()): void {
+  const n = currentNotice(engine);
+  if (!n || !n.proposal || n.proposal.status !== "proposed") return;
+  const changes = engine.acceptProposal(n.proposal.id, n.proposal.sessions);
+  if (!changes) return;
+  writeStorage(STORAGE_KEYS.autoAdapted, JSON.stringify({ ...n, proposal: { ...n.proposal, status: "accepted", changes } }));
+  bump();
+}
+/** Reject it: the plan stays as it is. */
+export function rejectAdapt(engine: CoachEngine = getCoachEngine()): void {
+  const n = currentNotice(engine);
+  if (n && n.proposal) engine.rejectProposal(n.proposal.id);
+  dismissNotice();
 }
 export function undoAdapt(engine: CoachEngine = getCoachEngine()): void {
   const n = currentNotice(engine);
@@ -111,7 +135,10 @@ export async function autoAdapt(engine: CoachEngine = getCoachEngine()): Promise
       bump(); // show "Adapting…"
       const before = structuredClone(allPlanSessions(engine.currentPlan));
       const { text, short } = autoMessage(list);
+      engine.lastProposal = null;
       const ok = await engine.send(text, short, "auto");
+      const id = engine.lastProposal as string | null;
+      const card = id ? engine.s.view.find((v) => v.type === "plan-update" && v.id === id) : undefined;
       const after = structuredClone(allPlanSessions(engine.currentPlan));
       const dates = changedDates(before, after);
       const ids = list.map((e) => e.id);
@@ -123,6 +150,7 @@ export async function autoAdapt(engine: CoachEngine = getCoachEngine()): Promise
         at: Date.now(), workouts: list.map((e) => ({ date: e.date, text: workoutText(e) })),
         reply: last && last.type === "coach" ? last.text.slice(0, 600) : "",
         dates, before: before.filter((s) => dates.includes(s.date)), after: after.filter((s) => dates.includes(s.date)),
+        ...(card && card.type === "plan-update" && card.sessions ? { proposal: { id: card.id as string, changes: card.changes, sessions: card.sessions, status: "proposed" as const } } : {}),
       };
       writeStorage(STORAGE_KEYS.autoAdapted, JSON.stringify(notice));
     });

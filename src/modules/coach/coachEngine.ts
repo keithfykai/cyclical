@@ -37,7 +37,14 @@ export type ViewItem =
   | { type: "signin" }
   | { type: "plan"; plan: Plan }
   | { type: "season"; season: Season }
-  | { type: "plan-update"; reason: string; changes: PlanChange[] };
+  /**
+   * Changes to the saved plan. With `status` "proposed" they wait for the athlete's Accept or
+   * Reject (`sessions` is what accepting applies); without a status they were applied straight
+   * away (chats from before proposals).
+   */
+  | { type: "plan-update"; reason: string; changes: PlanChange[]; id?: string; status?: ProposalStatus; sessions?: PlanSession[] };
+
+export type ProposalStatus = "proposed" | "accepted" | "rejected";
 
 export interface CoachData {
   profile: Profile | null;
@@ -339,6 +346,82 @@ export class CoachEngine {
     this.s.plan = { ...this.s.plan, adapted: [...new Set([...(this.s.plan.adapted || []), ...ids])].slice(-30) };
     if (save) { this.save(); this.bump(); }
   }
+  /**
+   * What sending `sessions` to update_plan_sessions would do to the saved weeks: the new weeks,
+   * the day-by-day changes, and the plan-check results (newErrors are the errors the change adds;
+   * errors already in a week don't count against it).
+   */
+  private computeUpdate(sessions: readonly PlanSession[]) {
+    const profile = this.s.profile;
+    const weeks = this.weeks;
+    const cur = L.currentWeekIndex(weeks, todaySG());
+    const groups = new Map<number, unknown[]>();
+    for (const u of sessions) {
+      let i = weeks.findIndex((w) => { const [a, b] = L.weekRange(w); return a <= u.date && u.date <= b; });
+      if (i < 0) i = cur;
+      groups.set(i, [...(groups.get(i) || []), u]);
+    }
+    const next = weeks.slice();
+    const changes: PlanChange[] = [];
+    const issues: PlanIssue[] = [];
+    const warnings: string[] = [];
+    const newErrors: PlanIssue[] = [];
+    for (const [i, list] of groups) {
+      const before = next[i] ? new Set(L.validatePlan(next[i], profile, this.checkContext(next[i], next, true)).filter((x) => x.level === "error").map((x) => x.code)) : new Set<string>();
+      const merged = L.mergePlanSessions(next[i] as Plan, list);
+      next[i] = merged.plan;
+      changes.push(...merged.changes);
+      warnings.push(...merged.warnings);
+      const after = L.validatePlan(merged.plan, profile, this.checkContext(merged.plan, next, true));
+      issues.push(...after);
+      newErrors.push(...after.filter((x) => x.level === "error" && !before.has(x.code)));
+    }
+    for (const i of groups.keys()) {
+      const own = L.validatePlan(next[i], profile, this.checkContext(next[i], next, true));
+      next[i] = { ...next[i] };
+      if (own.length) next[i].issues = issueText(own); else delete next[i].issues;
+    }
+    changes.sort((a, b) => a.date.localeCompare(b.date));
+    return { next, changes, issues, warnings, newErrors };
+  }
+
+  /** The id of the newest proposal made in this page (auto-adapt reads it after a run). */
+  lastProposal: string | null = null;
+
+  /** Where a proposal stands: its chat card's status, or null when the card isn't in this chat. */
+  proposalStatus(id: string): ProposalStatus | null {
+    const v = this.s.view.find((x): x is Extract<ViewItem, { type: "plan-update" }> => x.type === "plan-update" && x.id === id);
+    return v ? v.status ?? "accepted" : null;
+  }
+
+  /**
+   * The athlete accepted a proposal: apply it to the plan as it is now. `fallback` is the
+   * proposal's sessions when its chat card is gone (the chat moved to History). Returns the
+   * changes made, or null if there was nothing to apply.
+   */
+  acceptProposal(id: string, fallback?: readonly PlanSession[]): PlanChange[] | null {
+    if (this.busy) return null;
+    const v = this.s.view.find((x): x is Extract<ViewItem, { type: "plan-update" }> => x.type === "plan-update" && x.id === id);
+    if (v && v.status !== "proposed") return null;
+    const sessions = v?.sessions ?? fallback;
+    if (!sessions || !sessions.length || !this.weeks.length) return null;
+    const u = this.computeUpdate(sessions);
+    this.storePlan(u.next);
+    this.markAdapted(getService("training")?.planAdapted?.() ?? [], false);
+    if (v) { v.status = "accepted"; v.changes = u.changes; }
+    this.save();
+    this.render();
+    return u.changes;
+  }
+
+  /** The athlete rejected a proposal: the plan stays as it is. */
+  rejectProposal(id: string): void {
+    const v = this.s.view.find((x): x is Extract<ViewItem, { type: "plan-update" }> => x.type === "plan-update" && x.id === id);
+    if (v && v.status === "proposed") v.status = "rejected";
+    this.save();
+    this.render();
+  }
+
   /** Undo a change: put `sessions` back on `dates`, leaving every other day alone. */
   restoreSessions(dates: readonly string[], sessions: readonly PlanSession[]): void {
     const weeks = this.weeks;
@@ -689,47 +772,25 @@ export class CoachEngine {
           clean.sessions = clean.sessions.filter((u) => u.date >= todaySG() && !planned.some((x) => x.date === u.date && L.sameTraining(x, u)));
           if (!clean.sessions.length) return { ok: true, saved: false, changes: [], note: "Nothing changed: those sessions are already in the plan." };
         }
-        // Each change goes to the stored week holding its date (else the current week).
-        const cur = L.currentWeekIndex(weeks, todaySG());
-        const groups = new Map<number, unknown[]>();
-        for (const u of clean.sessions) {
-          let i = weeks.findIndex((w) => { const [a, b] = L.weekRange(w); return a <= u.date && u.date <= b; });
-          if (i < 0) i = cur;
-          groups.set(i, [...(groups.get(i) || []), u]);
-        }
-        const next = weeks.slice();
-        const changes: PlanChange[] = [];
-        const issues: PlanIssue[] = [];
-        // Only errors the change adds block it: errors already in the week (one saved after the
-        // checks gave up, or saved before they existed) mustn't stop an edit such as easing a day.
-        const newErrors: PlanIssue[] = [];
-        for (const [i, list] of groups) {
-          const before = next[i] ? new Set(L.validatePlan(next[i], s.profile, this.checkContext(next[i], next, true)).filter((x) => x.level === "error").map((x) => x.code)) : new Set<string>();
-          const merged = L.mergePlanSessions(next[i] as Plan, list);
-          next[i] = merged.plan;
-          changes.push(...merged.changes);
-          warnings.push(...merged.warnings);
-          const after = L.validatePlan(merged.plan, s.profile, this.checkContext(merged.plan, next, true));
-          issues.push(...after);
-          newErrors.push(...after.filter((x) => x.level === "error" && !before.has(x.code)));
-        }
-        if (newErrors.length && this.planRejects < MAX_PLAN_REJECTS) {
+        const u = this.computeUpdate(clean.sessions);
+        warnings.push(...u.warnings);
+        if (u.newErrors.length && this.planRejects < MAX_PLAN_REJECTS) {
           this.planRejects++;
-          return { ok: false, saved: false, issues: newErrors, hint: L.PLAN_UPDATE_FIX_HINT };
+          return { ok: false, saved: false, issues: u.newErrors, hint: L.PLAN_UPDATE_FIX_HINT };
         }
         this.planRejects = 0;
-        for (const i of groups.keys()) {
-          const own = L.validatePlan(next[i], s.profile, this.checkContext(next[i], next, true));
-          next[i] = { ...next[i] };
-          if (own.length) next[i].issues = issueText(own); else delete next[i].issues;
-        }
-        this.storePlan(next);
-        this.markAdapted(getService("training")?.planAdapted?.() ?? [], false);
-        changes.sort((a, b) => a.date.localeCompare(b.date));
-        s.view.push({ type: "plan-update", reason: String(args.reason || "").slice(0, 200), changes });
+        if (!u.changes.length) return { ok: true, saved: false, changes: [], note: "Nothing changed: those sessions are already in the plan." };
+        // A proposal: nothing changes until the athlete taps Accept on the card.
+        const id = crypto.randomUUID().slice(0, 8);
+        s.view.push({ type: "plan-update", id, status: "proposed", reason: String(args.reason || "").slice(0, 200), changes: u.changes, sessions: clean.sessions });
+        this.lastProposal = id;
         this.save();
         this.render();
-        return { ok: true, saved: true, shown_to_athlete: true, changes: changes.map((c) => ({ day: weekday(c.date), ...c })), warnings, issues };
+        return {
+          ok: true, saved: false, proposed: true, shown_to_athlete: true,
+          changes: u.changes.map((c) => ({ day: weekday(c.date), ...c })), warnings, issues: u.issues,
+          note: "Shown to the athlete as a suggestion with Accept and Reject buttons: the plan only changes if they accept. Say what you suggest and why; don't say it's already changed.",
+        };
       }
       case "set_session_done": {
         const date = String(args.date ?? "");

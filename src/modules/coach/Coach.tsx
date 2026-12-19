@@ -169,7 +169,7 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
             }
             case "auto": return <div className="coach-msg live-note" key={i}>⌚ {v.text}</div>;
             case "live": return <div className="coach-msg live-note" key={i}>📍 {v.text}</div>;
-            case "plan-update": return <PlanUpdateCard key={i} v={v} onSeePlan={() => engine.setTab("profile")} />;
+            case "plan-update": return <PlanUpdateCard key={i} v={v} busy={!!busy} onSeePlan={() => engine.setTab("profile")} onAccept={() => v.id && engine.acceptProposal(v.id)} onReject={() => v.id && engine.rejectProposal(v.id)} />;
             // coachText escapes the text before adding its own markup.
             case "coach": return (
               <div className="coach-turn" key={i}>

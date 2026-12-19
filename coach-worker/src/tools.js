@@ -159,7 +159,7 @@ TOOLS.push(
     type: "function",
     function: {
       name: "update_plan_sessions",
-      description: "Change specific days of the athlete's saved plan, e.g. after they say a session was too hard, they're tired or injured. Each session you send replaces the plan's session on that date (or adds the date). Days you don't send stay as they are, including done ticks. Use sport rest to cancel a day.",
+      description: "Suggest changes to specific days of the athlete's saved plan, e.g. after they say a session was too hard, they're tired or injured. The athlete sees them with Accept and Reject; the plan only changes if they accept. Each session you send replaces the plan's session on that date (or adds the date). Days you don't send stay as they are, including done ticks. Use sport rest to cancel a day.",
       parameters: {
         type: "object",
         properties: {

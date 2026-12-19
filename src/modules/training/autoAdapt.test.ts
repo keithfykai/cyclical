@@ -42,13 +42,18 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); resetAppStore(); });
 
 describe("automatic adapting", () => {
-  it("changes the plan once, says what changed, and records it for other devices", async () => {
+  it("suggests changes once, changes nothing until Accept, and records the workout for other devices", async () => {
     await A.autoAdapt(engine);
-    expect(titles()).toEqual(["Easy run", "Rest", "Recover", "Long run"]);
+    expect(titles()).toEqual(["Easy run", "Rest", "Intervals", "Long run"]); // nothing changes yet
     expect(String(asked[0].content)).toMatch(/^Automatic check \(sent by the app/);
     expect(engine.s.view[0]).toMatchObject({ type: "auto" });
-    expect(A.currentNotice(engine)).toMatchObject({ dates: [d(1)], reply: "Tomorrow is now rest." });
+    const n = A.currentNotice(engine);
+    expect(n).toMatchObject({ reply: "Tomorrow is now rest.", proposal: { status: "proposed" } });
+    expect(n?.proposal?.changes.map((c) => c.date)).toEqual([d(1)]);
     expect(engine.getState().plan?.adapted).toEqual(["own"]);
+    A.acceptAdapt(engine);
+    expect(titles()).toEqual(["Easy run", "Rest", "Recover", "Long run"]);
+    expect(A.currentNotice(engine)?.proposal?.status).toBe("accepted");
     await A.autoAdapt(engine);
     expect(asked).toHaveLength(2);
     // Another device that only has the synced plan leaves it alone too.
@@ -59,21 +64,23 @@ describe("automatic adapting", () => {
     expect(asked).toHaveLength(2);
   });
 
-  it("undoes only the days it changed, and doesn't run again", async () => {
+  it("Keep my plan rejects the suggestion and doesn't run again", async () => {
     await A.autoAdapt(engine);
-    engine.setDone(0, true);
-    A.undoAdapt(engine);
+    A.rejectAdapt(engine);
     expect(titles()).toEqual(["Easy run", "Rest", "Intervals", "Long run"]);
-    expect(engine.currentPlan?.sessions[0].done).toBe(true);
     expect(A.currentNotice(engine)).toBeNull();
+    const card = engine.s.view.find((v) => v.type === "plan-update");
+    expect(card).toMatchObject({ status: "rejected" });
     await A.autoAdapt(engine);
     expect(asked).toHaveLength(2);
   });
 
-  it("drops the undo once the plan has moved on", async () => {
+  it("accepting in the chat card shows on the Today card too", async () => {
     await A.autoAdapt(engine);
-    engine.restoreSessions([d(1)], [{ date: d(1), sport: "swim", title: "Swim" }]);
-    expect(A.currentNotice(engine)).toBeNull();
+    const id = A.currentNotice(engine)?.proposal?.id as string;
+    engine.acceptProposal(id);
+    expect(A.currentNotice(engine)?.proposal?.status).toBe("accepted");
+    expect(titles()).toEqual(["Easy run", "Rest", "Recover", "Long run"]);
   });
 
   it("says so when no change was needed", async () => {

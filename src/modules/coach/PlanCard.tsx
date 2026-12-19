@@ -8,10 +8,19 @@ import { GarminWorkout } from "./GarminWorkout.tsx";
 import { ZwiftRide } from "./ZwiftRide.tsx";
 import "./season.css"; // .plan-issues
 
-export function PlanUpdateCard({ v, onSeePlan }: { v: { reason: string; changes: PlanChange[] }; onSeePlan: () => void }) {
+/**
+ * Changes to the plan. A proposal (status "proposed") waits for Accept or Reject; older cards
+ * without a status were applied straight away.
+ */
+export function PlanUpdateCard({ v, onSeePlan, onAccept, onReject, busy }: {
+  v: { reason: string; changes: PlanChange[]; status?: "proposed" | "accepted" | "rejected" };
+  onSeePlan: () => void; onAccept?: () => void; onReject?: () => void; busy?: boolean;
+}) {
+  const status = v.status ?? "accepted";
+  const head = status === "proposed" ? "📝 Suggested changes" : status === "rejected" ? "Kept your plan" : "✓ Plan updated";
   return (
-    <div className="plan-card plan-update">
-      <div className="plan-head"><strong>📝 Plan updated</strong>{v.reason ? <span>{v.reason}</span> : null}</div>
+    <div className={`plan-card plan-update is-${status}`}>
+      <div className="plan-head"><strong>{head}</strong>{v.reason ? <span>{v.reason}</span> : null}</div>
       <ul className="pu-list">
         {(v.changes || []).map((c, i) => (
           <li key={i}>
@@ -20,7 +29,17 @@ export function PlanUpdateCard({ v, onSeePlan }: { v: { reason: string; changes:
           </li>
         ))}
       </ul>
-      <button type="button" className="secondary small-btn" data-goto="profile" onClick={onSeePlan}>See my plan</button>
+      {status === "proposed" ? (
+        <>
+          <p className="pu-note">Nothing changes until you accept.</p>
+          <div className="pu-acts">
+            <button type="button" className="primary small-btn" disabled={busy} onClick={onAccept}>Accept</button>
+            <button type="button" className="secondary small-btn" disabled={busy} onClick={onReject}>Reject</button>
+          </div>
+        </>
+      ) : status === "accepted" ? (
+        <button type="button" className="secondary small-btn" data-goto="profile" onClick={onSeePlan}>See my plan</button>
+      ) : null}
     </div>
   );
 }

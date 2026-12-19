@@ -45,6 +45,9 @@ body {
   /* The top bar, then the section. Only Routes has the map, beside the route builder. */
   display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100dvh;
 }
+/* Opened from the iPhone home screen, the page runs under the status bar, but 100dvh still leaves
+   it out, which left a strip under the bottom bar: there, fill the whole screen. */
+@media (display-mode: standalone) { html, body { height: 100vh; min-height: -webkit-fill-available; } }
 .topbar { grid-row: 1; grid-column: 1 / -1; }
 .panel {
   grid-row: 2; grid-column: 1; overflow-y: auto; background: var(--bg);
@@ -78,6 +81,9 @@ body[data-view="training"] .card { border-radius: 16px; }
 .topbar {
   display: flex; align-items: center; gap: 18px; min-width: 0; z-index: 6; position: relative;
   padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+  /* Installed on an iPhone home screen, the page runs under the status bar, where iOS blurs and
+     fades what's beneath: the bar's background reaches up behind it and its contents start below. */
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
   background: var(--surface); border-bottom: 1px solid var(--line);
 }
 .brand { flex: none; }
@@ -356,7 +362,7 @@ button.secondary:hover { background: var(--brand-soft); }
   body[data-view="routes"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 44dvh minmax(0, 1fr); }
   body[data-view="routes"] .map-wrap { grid-row: 2; grid-column: 1; }
   body[data-view="routes"] .panel { grid-row: 3; border-right: 0; border-top: 1px solid var(--line); padding: 12px max(12px, env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
-  .topbar { gap: 10px; padding-block: 8px; }
+  .topbar { gap: 10px; padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px; }
   .tabs { display: none; }
   .brand h1 { font-size: 20px; }
   .top-actions { margin-left: auto; }
@@ -529,7 +535,7 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
   .coach-btn { padding: 7px 13px 7px 10px; font-size: 14px; }
   .account-btn { padding: 7px 13px; font-size: 14px; }
   .account-btn.signed-in { width: 34px; height: 34px; }
-  .coach-panel { position: fixed; inset: 0; width: auto; top: 0; right: 0; bottom: 0; border-radius: 0; border: 0; z-index: 50; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .coach-panel { position: fixed; inset: 0; width: auto; top: 0; right: 0; bottom: 0; border-radius: 0; border: 0; z-index: 50; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
 }
 
 /* ---------- Accounts ---------- */
@@ -894,3 +900,9 @@ button.danger { color: #c62828; border-color: #c62828; }
 .ch-empty { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
 .ch-error { margin: 8px 0 0; color: var(--brand-deep); font-size: 14px; }
 .coach-tabs [role="tab"] { flex: none; }
+/* Plan change proposals (PlanCard.tsx PlanUpdateCard). */
+.plan-update.is-proposed { border-left-color: var(--brand); }
+.plan-update.is-rejected { opacity: .7; border-left-color: var(--line); }
+.plan-update.is-rejected .pu-list b { font-weight: 500; text-decoration: line-through; }
+.pu-note { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+.pu-acts { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }

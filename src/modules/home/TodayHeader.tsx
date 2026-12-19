@@ -15,7 +15,7 @@ import { forecast2h, nearestArea, shortForecast, wx24Record } from "../condition
 import { coachProfileAndPlan } from "../training/coachData.ts";
 import { useReadinessSuggestion, useTrainingData } from "../training/hooks.ts";
 import { adaptMessage, workoutText } from "../training/workoutLog.ts";
-import { autoAdaptVersion, currentNotice, dismissNotice, failedWorkouts, isAdapting, settle, subscribeAutoAdapt, undoAdapt } from "../training/autoAdapt.ts";
+import { acceptAdapt, autoAdaptVersion, currentNotice, dismissNotice, failedWorkouts, isAdapting, rejectAdapt, settle, subscribeAutoAdapt, undoAdapt } from "../training/autoAdapt.ts";
 import { addDays, dayLabel } from "./calendar.ts";
 import { useCoachPlan } from "./useCoachPlan.ts";
 import { bestWindow, sessionAction, sessionDone, sgDate, todaySession } from "./health.ts";
@@ -171,6 +171,27 @@ function OwnWorkouts() {
   }
   const n = currentNotice(engine);
   if (!n) return null;
+  const after = `After ${n.workouts.map((w) => `${w.text} (${dayLabel(w.date)})`).join("; ")}`;
+  if (n.proposal) {
+    const p = n.proposal;
+    const pending = p.status === "proposed";
+    return (
+      <div className="hm-own" role="region" aria-label="Your coach's suggestion after a workout">
+        <b>{pending ? "Your coach suggests changes" : "Your plan was adapted"}</b>
+        <span className="hint">{after}</span>
+        <ul>{p.changes.map((c, i) => <li key={i}>{dayLabel(c.date)}: {c.from ? <><s>{c.from}</s> → </> : null}<b>{c.to}</b></li>)}</ul>
+        {n.reply ? <span className="hm-own-why">{n.reply.replace(/\*\*/g, "")}</span> : null}
+        <div className="hm-own-acts">
+          {pending ? (
+            <>
+              <button type="button" className="primary small-btn" disabled={!!engine.busy} onClick={() => acceptAdapt(engine)}>Accept</button>
+              <button type="button" className="secondary small-btn" disabled={!!engine.busy} onClick={() => rejectAdapt(engine)}>Keep my plan</button>
+            </>
+          ) : <button type="button" className="primary small-btn" onClick={dismissNotice}>OK</button>}
+        </div>
+      </div>
+    );
+  }
   const name = (x: PlanSession[], d: string) => x.filter((y) => y.date === d).map((y) => [y.title, y.distance_km ? `${y.distance_km} km` : ""].filter(Boolean).join(" ")).join(" + ") || "nothing";
   return (
     <div className="hm-own" role="region" aria-label="Your plan was checked after a workout">
