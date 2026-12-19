@@ -47,7 +47,7 @@ export function corsHeaders(origin, allowed) {
   return {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "content-type",
+    "access-control-allow-headers": "content-type, authorization",
     "access-control-max-age": "86400",
     vary: "Origin",
   };
@@ -71,11 +71,15 @@ export function sanitizeMessages(raw, toolNames) {
   if (!msgs.length) throw new Error("the conversation must include a user message");
   let total = 0;
   const counter = { images: 0 };
+  // Tool results must answer a call in the assistant message just before them, so a client can't
+  // slip in "tool" text the model never asked for.
+  let open = new Set();
   const out = msgs.map((m, i) => {
     if (!m || typeof m !== "object") throw new Error(`message ${i} is not an object`);
     if (m.role === "user") {
       const { content, chars } = userContent(m.content, counter);
       total += chars;
+      open = new Set();
       return { role: "user", content };
     }
     if (m.role === "assistant") {
@@ -97,12 +101,16 @@ export function sanitizeMessages(raw, toolNames) {
         });
         if (!msg.tool_calls.length) delete msg.tool_calls;
       }
+      open = new Set((msg.tool_calls || []).map((c) => c.id));
       return msg;
     }
     if (m.role === "tool") {
       const content = str(m.content, LIMITS.chars, "tool content");
       total += content.length;
-      return { role: "tool", tool_call_id: str(m.tool_call_id, 200, "tool_call_id"), content };
+      const id = str(m.tool_call_id, 200, "tool_call_id");
+      if (!open.has(id)) throw new Error("a tool result doesn't match a tool call");
+      open.delete(id);
+      return { role: "tool", tool_call_id: id, content };
     }
     throw new Error(`message ${i} has an unsupported role`);
   });
@@ -118,20 +126,37 @@ export function sanitizeMessages(raw, toolNames) {
 export function contextJson(raw, maxChars = 16_000) {
   if (raw == null) return "";
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("context must be an object");
-  const text = JSON.stringify(raw);
+  // No "<" at all (JSON allows \u003c in strings), so saved text can't close the context's tags in
+  // the system prompt, however it's split or spaced.
+  const text = JSON.stringify(raw).replace(/</g, "\\u003c");
   if (text.length > maxChars) throw new Error("context is too long");
   return text;
 }
 
-/** The assistant message to hand back to the browser: only the fields it uses. */
-export function pickReply(message) {
+/**
+ * The assistant message to hand back to the browser: only the fields it uses, and only tool calls
+ * to known tools whose arguments are a JSON object of sensible size (others are dropped).
+ */
+export function pickReply(message, toolNames) {
   const m = message || {};
   const out = { role: "assistant", content: typeof m.content === "string" ? m.content : "" };
   if (typeof m.reasoning_content === "string" && m.reasoning_content) out.reasoning_content = m.reasoning_content;
   if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
-    out.tool_calls = m.tool_calls.map((c) => ({
-      id: c.id, type: "function", function: { name: c.function && c.function.name, arguments: (c.function && c.function.arguments) || "{}" },
-    }));
+    const calls = m.tool_calls.slice(0, LIMITS.toolCalls).flatMap((c) => {
+      const name = c && c.function && c.function.name;
+      const args = (c && c.function && c.function.arguments) || "{}";
+      if (toolNames && !toolNames.has(name)) return [];
+      if (typeof c.id !== "string" || !c.id || c.id.length > 200) return [];
+      if (typeof args !== "string" || args.length > LIMITS.chars) return [];
+      try {
+        const v = JSON.parse(args);
+        if (!v || typeof v !== "object" || Array.isArray(v)) return [];
+      } catch {
+        return [];
+      }
+      return [{ id: c.id, type: "function", function: { name, arguments: args } }];
+    });
+    if (calls.length) out.tool_calls = calls;
   }
   return out;
 }

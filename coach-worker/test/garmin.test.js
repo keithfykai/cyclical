@@ -72,30 +72,16 @@ function stubFetch(response) {
   return fn;
 }
 
-test("forwards allowed requests with only Authorization and Accept, plus the query", async () => {
-  const f = stubFetch(new Response("[]", { status: 200, headers: { "content-type": "application/json", "set-cookie": "a=b" } }));
-  const req = new Request("https://w.example/garmin/usersummary-service/v2/dailysummaries?startDate=2026-11-01&endDate=2026-11-28", {
-    headers: { authorization: "Bearer jwt", accept: "application/json", cookie: "x=y", "x-other": "1" },
-  });
-  const res = await handleGarmin(req, CORS, f);
-  assert.equal(res.status, 200);
-  assert.equal(await res.text(), "[]");
-  assert.equal(f.calls.length, 1);
-  assert.equal(f.calls[0].url, `${GARMIN_BASE_URL}/usersummary-service/v2/dailysummaries?startDate=2026-11-01&endDate=2026-11-28`);
-  assert.deepEqual(f.calls[0].init.headers, { authorization: "Bearer jwt", accept: "application/json" });
-  assert.equal(f.calls[0].init.method, "GET");
-  assert.equal(res.headers.get("set-cookie"), null);
-  assert.equal(res.headers.get("access-control-allow-origin"), CORS["access-control-allow-origin"]);
-  assert.equal(res.headers.get("content-type"), "application/json");
-});
-
-test("token exchange is forwarded as POST", async () => {
-  const f = stubFetch(new Response("aaa.bbb.ccc", { status: 200 }));
-  const req = new Request(`https://w.example/garmin${GARMIN_TOKEN_PATH}`, { method: "POST", headers: { authorization: "ApiKey k" } });
-  const res = await handleGarmin(req, CORS, f);
-  assert.equal(res.status, 200);
-  assert.equal(f.calls[0].init.method, "POST");
-  assert.deepEqual(f.calls[0].init.headers, { authorization: "ApiKey k" });
+test("the old passthrough is retired: a Garmin token, key or no auth gets 401 and Garmin is never called", async () => {
+  const f = stubFetch(new Response("[]"));
+  for (const authorization of ["Bearer garmin-token", "ApiKey gk_live_x", undefined]) {
+    const headers = authorization ? { authorization } : {};
+    const res = await handleGarmin(new Request("https://w.example/garmin/biometric-service/heartRateZones/v2", { headers }), CORS, f);
+    assert.equal(res.status, 401, String(authorization));
+    const post = await handleGarmin(new Request(`https://w.example/garmin${GARMIN_TOKEN_PATH}`, { method: "POST", headers }), CORS, f);
+    assert.equal(post.status, 401);
+  }
+  assert.equal(f.calls.length, 0);
 });
 
 test("rejects unlisted paths with 404 and never calls Garmin", async () => {
@@ -121,61 +107,6 @@ test("preflight allows the Authorization header for listed paths only", async ()
   assert.match(ok.headers.get("access-control-allow-headers"), /authorization/);
   const bad = await handleGarmin(new Request("https://w.example/garmin/activity-service/activity/1", { method: "OPTIONS" }), CORS);
   assert.equal(bad.status, 404);
-});
-
-test("upstream redirects and network errors don't leak details", async () => {
-  const redirect = stubFetch(new Response(null, { status: 302, headers: { location: "https://elsewhere.example/" } }));
-  const r1 = await handleGarmin(new Request("https://w.example/garmin/biometric-service/heartRateZones/v2", { headers: { authorization: "Bearer secret" } }), CORS, redirect);
-  assert.equal(r1.status, 502);
-  assert.equal(r1.headers.get("location"), null);
-  const boom = async () => { throw new Error("Bearer secret"); };
-  const r2 = await handleGarmin(new Request("https://w.example/garmin/biometric-service/heartRateZones/v2", { headers: { authorization: "Bearer secret" } }), CORS, boom);
-  assert.equal(r2.status, 502);
-  assert.doesNotMatch(await r2.text(), /secret/);
-});
-
-function seqFetch(...responses) {
-  const calls = [];
-  const fn = async (url, init) => { calls.push({ url, init }); return responses.shift(); };
-  fn.calls = calls;
-  return fn;
-}
-
-test("activity download streams the binary body back", async () => {
-  const bytes = new Uint8Array([0x50, 0x4b, 3, 4, 9, 9]);
-  const f = stubFetch(new Response(bytes, { status: 200, headers: { "content-type": "application/zip" } }));
-  const res = await handleGarmin(new Request("https://w.example/garmin/download-service/files/activity/42", { headers: { authorization: "Bearer t", accept: "application/zip" } }), CORS, f);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get("content-type"), "application/zip");
-  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes);
-  assert.equal(f.calls[0].url, `${GARMIN_BASE_URL}/download-service/files/activity/42`);
-});
-
-test("activity download follows one redirect on garmin.com, without the bearer token", async () => {
-  const f = seqFetch(
-    new Response(null, { status: 302, headers: { location: "https://files.garmin.com/a/42.zip?sig=x" } }),
-    new Response(new Uint8Array([1, 2]), { status: 200, headers: { "content-type": "application/zip" } }),
-  );
-  const res = await handleGarmin(new Request("https://w.example/garmin/download-service/files/activity/42", { headers: { authorization: "Bearer secret", accept: "application/zip" } }), CORS, f);
-  assert.equal(res.status, 200);
-  assert.equal(f.calls.length, 2);
-  assert.equal(f.calls[1].url, "https://files.garmin.com/a/42.zip?sig=x");
-  assert.deepEqual(f.calls[1].init.headers, { accept: "application/zip" });
-});
-
-test("activity download refuses redirects off garmin.com and only follows one hop", async () => {
-  const off = seqFetch(new Response(null, { status: 302, headers: { location: "https://evil.example/x" } }));
-  const r1 = await handleGarmin(new Request("https://w.example/garmin/download-service/files/activity/42", { headers: { authorization: "Bearer t" } }), CORS, off);
-  assert.equal(r1.status, 502);
-  assert.equal(off.calls.length, 1);
-  const twice = seqFetch(
-    new Response(null, { status: 302, headers: { location: "https://a.garmin.com/1" } }),
-    new Response(null, { status: 302, headers: { location: "https://b.garmin.com/2" } }),
-  );
-  const r2 = await handleGarmin(new Request("https://w.example/garmin/download-service/files/activity/42", { headers: { authorization: "Bearer t" } }), CORS, twice);
-  assert.equal(r2.status, 502);
-  assert.equal(twice.calls.length, 2);
-  assert.equal(r2.headers.get("location"), null);
 });
 
 test("safeGarminRedirect only allows https on garmin.com", () => {

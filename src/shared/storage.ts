@@ -8,6 +8,8 @@ export const STORAGE_KEYS = {
   home: "home",
   /** JSON coach state: profile, plan, messages, view, session (coach.js STORE). */
   coach: "coach:v1",
+  /** The uid whose account the coach data in this browser belongs to ("" or missing: made signed out). */
+  coachOwner: "coach:owner",
   /** JSON { uid, at }: the training plan was cleared here and the account hasn't confirmed it yet. */
   planCleared: "coach:planCleared",
   /** JSON string[]: Garmin workout ids the plan was already adapted to (or the athlete dismissed). */

@@ -281,7 +281,10 @@ export async function refreshRacesIfStale(env, now = Date.now(), fetchImpl = fet
  */
 export async function racesResponse(env, headers, now = Date.now()) {
   let list = env.RACES ? await env.RACES.get(KV_KEY, "json") : null;
-  if (!list) list = env.RACES ? await refreshRaces(env, now) : await buildRaceList(now);
+  // With storage, only the crons build the list, so public requests can't make the Worker scrape
+  // the race sites on demand. Without storage (local tests), build it here.
+  if (!list && env.RACES) throw new Error("race list not built yet");
+  if (!list) list = await buildRaceList(now);
   const today = sgToday(now);
   const body = { ...list, today, races: (list.races || []).filter((r) => inWindow(r, today)) };
   // A list built on an earlier day (the midnight rebuild is late or still running) is cached only

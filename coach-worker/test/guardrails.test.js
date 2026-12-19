@@ -49,7 +49,7 @@ test("cleanText and cleanMessages strip invisible characters and keep photos", (
   ]);
   assert.equal(out[0].content[0].text, "hi");
   assert.equal(out[0].content[1].type, "image_url");
-  assert.equal(out[1].content, "ok​"); // assistant text is the model's own
+  assert.equal(out[1].content, "ok"); // assistant text is cleaned too: the browser sends it back
   assert.equal(userText([{ type: "text", text: "a" }, { type: "image_url" }, { type: "text", text: "b" }]), "a\nb");
 });
 

@@ -870,3 +870,8 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .saved-acts { display: flex; gap: 10px; align-items: center; font-size: 13px; }
 button.danger { color: #c62828; border-color: #c62828; }
 :root[data-theme="dark"] button.danger { color: #ff9d92; border-color: #ff9d92; }
+/* Coach: signed out (the server only answers signed-in accounts). */
+.coach-signin { display: grid; gap: 10px; justify-items: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); font-size: 14px; line-height: 1.5; }
+.coach-signin p { margin: 0; }
+.coach-signin.bar { margin: 10px 12px 6px; }
+.coach-form[hidden] { display: none; }

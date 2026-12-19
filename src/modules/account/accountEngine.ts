@@ -16,7 +16,7 @@ import type { User } from "firebase/auth";
 import * as L from "../../lib/index.ts";
 import { CFG } from "../../config.ts";
 import { getAppState, getService, setAppState } from "../../app/store.ts";
-import { STORAGE_KEYS, readJson, writeStorage } from "../../shared/storage.ts";
+import { STORAGE_KEYS, readJson, readStorage, writeStorage } from "../../shared/storage.ts";
 import { todaySG } from "../coach/appContext.ts";
 import type { AccountService, CoachState, Place, ServiceName } from "../../app/types.ts";
 import { loadFirebase } from "../../services/firebase/firebase.ts";
@@ -153,6 +153,10 @@ export class AccountEngine {
     this.telegram = null; this.tgLink = null; clearInterval(this.tgPoll);
     if (!u) {
       if (this.signingOut) { this.clearData(); this.setPendingClear(null); this.signingOut = false; }
+      // Signed out some other way (another tab, a revoked or expired sign-in): this browser still
+      // holds an account's coach data, so clear it here too. It's safe in the account.
+      else if (readStorage(STORAGE_KEYS.coachOwner)) { await waitForService("coach", 2000); this.clearData(); }
+      writeStorage(STORAGE_KEYS.coachOwner, null);
       this.lastSync = null; this.syncError = null;
       this.renderAll();
       return;
@@ -163,6 +167,10 @@ export class AccountEngine {
       const [us, cs] = await Promise.all([F.getDoc(this.userRef()), F.getDoc(this.chatRef())]);
       if (this.user !== u) return; // signed out or switched meanwhile
       await waitForService("coach");
+      // Coach data another account left in this browser is never adopted by this one.
+      const owner = readStorage(STORAGE_KEYS.coachOwner);
+      if (owner && owner !== u.uid) this.clearData();
+      writeStorage(STORAGE_KEYS.coachOwner, u.uid);
       if (!us.exists() && !cs.exists()) {
         await this.write(["user", "chat"]); // first sign-in: keep what this browser already has
       } else {
@@ -177,7 +185,9 @@ export class AccountEngine {
         const dropRace = newer && !!cleared.race && (L.hasRace(d.profile) || !!d.plan?.season);
         if (cleared && !dropPlan && !dropRace) this.setPendingClear(null); // already gone, or the account has something newer
         const plan = dropPlan || dropRace ? L.composePlan(dropPlan ? [] : L.planWeeks(d.plan), dropRace ? null : d.plan?.season, todaySG()) : d.plan;
-        this.applyData({ profile: dropRace ? L.withoutRace(d.profile) : d.profile, plan, home: d.home, chat });
+        // The race link from the account is shown as a link: only https.
+        const profile = d.profile && typeof d.profile.race_url === "string" && !/^https:\/\//i.test(d.profile.race_url) ? { ...d.profile, race_url: undefined } : d.profile;
+        this.applyData({ profile: dropRace ? L.withoutRace(profile) : profile, plan, home: d.home, chat });
         if (dropPlan || dropRace) this.dirty.add("user");
       }
       this.ready = true;

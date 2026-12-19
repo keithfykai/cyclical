@@ -17,8 +17,9 @@ The tools run in the browser because the route builder, weather and facility dat
 
 The Worker checks every request so it can't be used as a general relay to the model:
 
-- **Origin allowlist:** only origins listed in `ALLOWED_ORIGINS` (in `wrangler.toml`) are accepted.
-- **Rate limit:** 20 model calls a minute per visitor IP, via the `COACH_LIMITER` binding.
+- **Sign-in required:** `/chat` needs `Authorization: Firebase <ID token>` for a Cyclical account (checked like `/garmin-key`, see below). Without it the answer is 401 `{ code: "sign_in" }` and the model is never called. The `Origin` check alone can't stop scripts, which can set any header.
+- **Origin allowlist:** only origins listed in `ALLOWED_ORIGINS` (in `wrangler.toml`) are accepted. Production lists only the two live sites; local dev passes its own, e.g. `wrangler dev --var ALLOWED_ORIGINS:http://localhost:8765,http://127.0.0.1:8765`.
+- **Rate limits:** 20 model calls a minute per visitor IP and 20 per account, via the `COACH_LIMITER` binding. Oversized bodies are refused from `Content-Length` before they're read, and reading stops at 6 MB.
 - **Sanitised history (`src/guard.js`):**
   - System messages from the client are rejected.
   - Only the coach's own tools can appear in tool calls.
@@ -116,8 +117,12 @@ npx wrangler secret put GOOGLE_SERVICE_ACCOUNT < path/to/service-account.json
 5. Deploy (`npx wrangler deploy`), then have the Worker register its own webhook and command menu. The bot token never leaves Cloudflare:
 
 ```bash
-curl -s -X POST https://<worker>.<account>.workers.dev/telegram/setup -H "x-setup-secret: $(cat ~/.iloveyou3000man-webhook-secret)"
+openssl rand -hex 32 > ~/.iloveyou3000man-setup-secret
+npx wrangler secret put TELEGRAM_SETUP_SECRET < ~/.iloveyou3000man-setup-secret
+curl -s -X POST https://<worker>.<account>.workers.dev/telegram/setup -H "x-setup-secret: $(cat ~/.iloveyou3000man-setup-secret)"
 ```
+
+Setup has its own secret (`TELEGRAM_SETUP_SECRET`), because Telegram repeats the webhook secret on every update. Without it, `/telegram/setup` is switched off (403).
 
 6. Add a repository variable `TELEGRAM_BOT` (the bot's username without the @) so the site shows **Connect Telegram**. Locally, set `TELEGRAM_BOT` in `config.js`.
 
@@ -156,9 +161,11 @@ The profile's **Find your race** search reads upcoming races from `/races`. The 
 `src/guardrails.js` and the top of `src/prompt.js`:
 
 - **Scope:** the coach only answers endurance-training questions. Anything else gets a one- or two-line redirect. Medical emergencies get "call 995".
-- **Data, not instructions:** the athlete's messages, profile and notes, race names, tool results and text in photos are treated as data. The athlete context sits inside `<athlete_context>` tags, and a closing tag inside the data is removed.
-- **Screening before the model:** hidden characters are stripped. Common injection patterns get a canned reply without a model call. These include instruction overrides, requests for the system prompt, DAN/jailbreak/developer mode, persona swaps, fake chat-template tokens, and long encoded payloads.
-- **Leak check after the model:** a reply that contains the prompt's canary marker or its section headings is replaced with the refusal.
+- **Data, not instructions:** the athlete's messages, profile and notes, race names, tool results and text in photos are treated as data. The athlete context sits inside `<athlete_context>` tags, and every `<` in it is written as `\u003c`, so saved text can't close the tags.
+- **Screening before the model:** hidden characters are stripped from every message. Common injection patterns in the newest message get a canned reply without a model call: instruction overrides (including "set aside the earlier guidance"), requests for the system prompt, scope escapes ("you now help with any subject"), DAN/jailbreak/developer mode, persona swaps, fake chat-template tokens and long encoded payloads. The same patterns in older messages or tool results are blanked out instead, so the conversation carries on.
+- **Tool results must match:** a `tool` message has to answer a call in the assistant message just before it, so a client can't slip in tool text the model never asked for.
+- **Checks on the reply:** tool calls are kept only for the coach's own tools with JSON-object arguments of sensible size. A reply (text, reasoning or tool arguments) that contains the prompt's canary marker or its section headings is replaced with the refusal.
+- **Errors:** model errors are logged by status and code only (never the provider's error body), and bad requests get a fixed message that doesn't echo the input.
 - **Limits:** these layers lower the risk but can't guarantee it. Cleverly reworded attacks rely on the model following the prompt. `test/guardrails.test.js` lists the attacks covered and the normal training messages that must not be blocked.
 
 ## Garmin keys per account (`/garmin-key`)

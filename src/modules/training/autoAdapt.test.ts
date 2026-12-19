@@ -31,7 +31,7 @@ beforeEach(() => {
     return m ? new Response(JSON.stringify({ message: m })) : new Response(JSON.stringify({ error: "down" }), { status: 502 });
   }));
   refresh = vi.fn(async () => true);
-  registerService("account", { changed() {}, open() {}, refresh } as unknown as AccountService);
+  registerService("account", { changed() {}, open() {}, refresh, getIdToken: async () => "id-token" } as unknown as AccountService);
   setAppState({ accountReady: true, coachOpen: false });
   updateSlice("garmin", { connected: true, syncing: false });
   engine = new CoachEngine("https://coach.test/chat");

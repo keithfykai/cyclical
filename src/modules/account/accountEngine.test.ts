@@ -28,7 +28,18 @@ function services() {
   return { coach, conditions };
 }
 
-afterEach(() => resetAppStore());
+// An in-memory localStorage (these tests run without a browser).
+const store = new Map<string, string>();
+vi.stubGlobal("localStorage", {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, String(v)),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+  key: (i: number) => [...store.keys()][i] ?? null,
+  get length() { return store.size; },
+});
+
+afterEach(() => { resetAppStore(); store.clear(); });
 
 describe("account sync", () => {
   it("first sign-in uploads this browser's data with the original document shapes", async () => {
@@ -66,5 +77,29 @@ describe("account sync", () => {
     expect(coach.setState).toHaveBeenCalledWith({ profile: { name: "Cloud" }, plan: null, messages: [], view: [], session: "s2" }, { remote: true });
     expect(changed).not.toHaveBeenCalled();
     expect(e.telegram).toEqual({ chat_id: 5 });
+  });
+
+  it("never uploads coach data another account left in this browser", async () => {
+    const { coach } = services();
+    localStorage.setItem("coach:owner", "someone-else");
+    const { fb } = fakeFb({});
+    const e = new AccountEngine({ emulators: false, telegramBot: "" });
+    e.fb = fb;
+    await (e as unknown as { onUser(u: unknown): Promise<void> }).onUser({ uid: "u2", email: null, displayName: null, photoURL: null });
+    expect(coach.reset).toHaveBeenCalled(); // cleared before the first-sign-in upload
+    expect(localStorage.getItem("coach:owner")).toBe("u2");
+  });
+
+  it("keeps data made while signed out for the first sign-in, and clears an account's data on an outside sign-out", async () => {
+    const { coach } = services();
+    const { fb } = fakeFb({});
+    const e = new AccountEngine({ emulators: false, telegramBot: "" });
+    e.fb = fb;
+    const onUser = (u: unknown) => (e as unknown as { onUser(u: unknown): Promise<void> }).onUser(u);
+    await onUser({ uid: "u3", email: null, displayName: null, photoURL: null });
+    expect(coach.reset).not.toHaveBeenCalled();
+    await onUser(null); // signed out in another tab, or the sign-in lapsed
+    expect(coach.reset).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("coach:owner")).toBeNull();
   });
 });

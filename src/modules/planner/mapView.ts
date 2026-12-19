@@ -168,7 +168,7 @@ export function createMap(container: HTMLElement, h: MapHandlers): MapboxMap | n
       const p = f.properties || {};
       new mapboxgl.Popup({ offset: 10 })
         .setLngLat(f.geometry.coordinates as LngLat)
-        .setHTML(`<strong>${escapeHtml(p.description)}</strong>${escapeHtml(p.rackType)} · ${p.rackCount} spaces${p.sheltered === true || p.sheltered === "true" ? " · sheltered" : ""}`)
+        .setHTML(`<strong>${escapeHtml(p.description)}</strong>${escapeHtml(p.rackType)} · ${escapeHtml(String(p.rackCount ?? ""))} spaces${p.sheltered === true || p.sheltered === "true" ? " · sheltered" : ""}`)
         .addTo(map);
     });
     map.on("click", "alts", (e: MapMouseEvent) => {

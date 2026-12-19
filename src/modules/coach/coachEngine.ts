@@ -19,6 +19,11 @@ import { KEEP_MESSAGES, KEEP_VIEW, MAX_FILE_BYTES, MAX_PHOTOS, MAX_ROUNDS, TOOL_
 
 // ---------- Types ----------
 
+/** The coach was asked while signed out (or the sign-in has lapsed). */
+export class SignInNeeded extends Error {
+  constructor() { super("Sign in to use the AI Coach."); this.name = "SignInNeeded"; }
+}
+
 /** What the chat log shows (coach.js s.view entries). */
 export type ViewItem =
   | { type: "user"; text: string; thumbs?: string[] }
@@ -27,6 +32,8 @@ export type ViewItem =
   | { type: "auto"; text: string }
   | { type: "coach"; text: string }
   | { type: "error"; text: string }
+  /** The coach needs a signed-in account: shown with a Sign in button. */
+  | { type: "signin" }
   | { type: "plan"; plan: Plan }
   | { type: "season"; season: Season }
   | { type: "plan-update"; reason: string; changes: PlanChange[] };
@@ -439,19 +446,33 @@ export class CoachEngine {
     this.render();
   }
 
+  /** The signed-in account's Firebase ID token, or null when signed out. */
+  private async idToken(force = false): Promise<string | null> {
+    try { return (await getService("account")?.getIdToken?.(force)) ?? null; } catch { return null; }
+  }
+
   private async callCoach(): Promise<ChatMessage & { tool_calls?: ToolCall[] }> {
     // The saved profile and plan go with every request, so even a new chat starts with context.
     // Registered providers (e.g. Garmin training data) are appended as `context.training`.
     const context = await buildCoachContext(L.coachContext(this.s.profile, this.s.plan, todaySG(), getService("training")?.actual?.()));
-    const r = await fetch(this.url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ messages: this.s.messages, session: this.s.session, context }),
-    });
-    let j: { message?: ChatMessage & { tool_calls?: ToolCall[] }; error?: string } | null = null;
-    try { j = await r.json(); } catch { /* not JSON */ }
-    if (!r.ok || !j || !j.message) throw new Error((j && j.error) || `The coach service returned HTTP ${r.status}.`);
-    return j.message;
+    const body = JSON.stringify({ messages: this.s.messages, session: this.s.session, context });
+    // The coach is for signed-in accounts: the Worker checks the Firebase sign-in on every call.
+    // A 401 is retried once with a fresh token (an expired one), then means "sign in".
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await this.idToken(attempt > 0);
+      if (!token) throw new SignInNeeded();
+      const r = await fetch(this.url, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Firebase ${token}` },
+        body,
+      });
+      if (r.status === 401) continue;
+      let j: { message?: ChatMessage & { tool_calls?: ToolCall[] }; error?: string } | null = null;
+      try { j = await r.json(); } catch { /* not JSON */ }
+      if (!r.ok || !j || !j.message) throw new Error((j && j.error) || `The coach service returned HTTP ${r.status}.`);
+      return j.message;
+    }
+    throw new SignInNeeded();
   }
 
   /**
@@ -464,6 +485,14 @@ export class CoachEngine {
     if (!this.url) {
       if (alert) return false; // no coach on this site: the live panel's own proposal stands
       s.view.push({ type: "user", text }, { type: "error", text: "The AI Coach isn't connected on this site yet: config.js has no COACH_URL." });
+      this.save(); this.render();
+      return false;
+    }
+    // Signed out: no automatic checks, and a message gets a sign-in prompt instead of an answer.
+    if (!(await this.idToken())) {
+      if (alert) return false;
+      s.view.push({ type: "user", text: text || "Here’s my activity. How did it go?" }, { type: "signin" });
+      this.draft = text;
       this.save(); this.render();
       return false;
     }
@@ -509,7 +538,13 @@ export class CoachEngine {
     } catch (err) {
       s.messages.length = snapshot; // drop the half-finished turn so the conversation stays valid
       ok = false;
-      if (alert && kind === "auto") {
+      if (err instanceof SignInNeeded) {
+        if (!alert) {
+          s.view.push({ type: "signin" });
+          this.draft = text;
+          if (sending.length && !this.photos.length) { this.photos = sending; }
+        }
+      } else if (alert && kind === "auto") {
         s.view.push({ type: "error", text: `${errMessage(err)} The coach couldn't check this workout.` });
       } else if (alert) {
         s.view.push({ type: "error", text: `${errMessage(err)} The coach couldn't look at this alert; the app's own proposal stands.` });

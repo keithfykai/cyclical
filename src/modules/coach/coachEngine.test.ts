@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CoachEngine } from "./coachEngine.ts";
 import { clearCoachContextProviders, registerCoachContextProvider } from "./coachContext.ts";
 import { registerService, resetAppStore } from "../../app/store.ts";
@@ -16,6 +16,49 @@ afterEach(() => {
   resetAppStore();
 });
 
+// The coach is for signed-in accounts: every test starts signed in unless it says otherwise.
+beforeEach(() => {
+  registerService("account", { changed() {}, open() {}, getIdToken: async () => "id-token" } as unknown as AccountService);
+});
+
+describe("coach sign-in", () => {
+  it("sends the Firebase sign-in with every request", async () => {
+    const headers: Headers[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: string, init: RequestInit) => { headers.push(new Headers(init.headers)); return reply({ role: "assistant", content: "Hi" }); }));
+    await new CoachEngine(URL).send("hello");
+    expect(headers[0].get("authorization")).toBe("Firebase id-token");
+  });
+
+  it("signed out: no request, a sign-in prompt, and the text is kept", async () => {
+    const f = vi.fn();
+    vi.stubGlobal("fetch", f);
+    const open = vi.fn();
+    registerService("account", { changed() {}, open, getIdToken: async () => null } as unknown as AccountService);
+    const e = new CoachEngine(URL);
+    expect(await e.send("Plan my week")).toBe(false);
+    expect(f).not.toHaveBeenCalled();
+    expect(e.s.view.map((v) => v.type)).toEqual(["user", "signin"]);
+    expect(e.s.messages).toEqual([]);
+    expect(e.draft).toBe("Plan my week");
+    // Automatic checks don't run at all when signed out.
+    expect(await e.send("Automatic check", "Synced a ride", "auto")).toBe(false);
+    expect(e.s.view).toHaveLength(2);
+  });
+
+  it("a 401 is retried once with a fresh token, then asks to sign in", async () => {
+    const tokens: boolean[] = [];
+    registerService("account", { changed() {}, open() {}, getIdToken: async (force?: boolean) => { tokens.push(!!force); return "t"; } } as unknown as AccountService);
+    const f = vi.fn(async () => new Response(JSON.stringify({ error: "Sign in to use the AI Coach.", code: "sign_in" }), { status: 401 }));
+    vi.stubGlobal("fetch", f);
+    const e = new CoachEngine(URL);
+    expect(await e.send("hello")).toBe(false);
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(tokens).toContain(true);
+    expect(e.s.view.at(-1)).toEqual({ type: "signin" });
+    expect(e.s.messages).toEqual([]);
+  });
+});
+
 describe("coach agent loop", () => {
   it("sends {messages, session, context}, runs tools and shows the reply", async () => {
     registerCoachContextProvider(() => "Garmin: ready");
@@ -29,7 +72,7 @@ describe("coach agent loop", () => {
       return answers.shift() as Response;
     }));
     const changed = vi.fn();
-    registerService("account", { changed, open() {} } as AccountService);
+    registerService("account", { changed, open() {}, getIdToken: async () => "id-token" } as AccountService);
 
     const e = new CoachEngine(URL);
     await e.send("Plan my training week");
@@ -63,7 +106,7 @@ describe("coach agent loop", () => {
 
   it("setState applies remote data without reporting it back; reset forgets", () => {
     const changed = vi.fn();
-    registerService("account", { changed, open() {} } as AccountService);
+    registerService("account", { changed, open() {}, getIdToken: async () => "id-token" } as AccountService);
     const e = new CoachEngine(URL);
     expect(e.setState({ profile: { name: "Ann" }, plan: null, messages: [], view: [], session: "abc" })).toBe(true);
     expect(e.getState()).toMatchObject({ profile: { name: "Ann" }, session: "abc" });
@@ -251,7 +294,7 @@ describe("plan history and checks in the engine", () => {
 describe("clearPlan", () => {
   it("removes the saved plan, saves it to the account and notifies subscribers", () => {
     const changed = vi.fn();
-    registerService("account", { changed, open() {} } as AccountService);
+    registerService("account", { changed, open() {}, getIdToken: async () => "id-token" } as AccountService);
     const e = new CoachEngine(URL);
     e.s.plan = { title: "Base week", sessions: [{ date: "2026-12-07", sport: "run", title: "Easy run" }] };
     const seen = vi.fn();

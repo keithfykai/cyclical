@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
 import { InSlot } from "../../app/slots.tsx";
-import { registerService, useAppState } from "../../app/store.ts";
+import { getService, registerService, useAppState } from "../../app/store.ts";
 import { CoachEngine, getCoachEngine } from "./coachEngine.ts";
 import { CHIPS, THUMB } from "./labels.ts";
 import { PlanCard, PlanUpdateCard } from "./PlanCard.tsx";
@@ -55,6 +55,16 @@ export function Coach() {
   );
 }
 
+/** "Sign in to use the AI Coach": in the log after a message sent while signed out, or in place of the message box. */
+function SignInPrompt({ bar }: { bar?: boolean }) {
+  return (
+    <div className={bar ? "coach-signin bar" : "coach-signin"} role={bar ? undefined : "status"}>
+      <p><b>Sign in to use the AI Coach.</b> It’s free with a Cyclical account, and your plan and chat follow you to every device.</p>
+      <button type="button" className="primary" onClick={() => getService("account")?.open()}>Sign in</button>
+    </div>
+  );
+}
+
 /** The coach's mark beside its replies, as ChatGPT shows its logo. */
 function Sparkle() {
   return <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9zM19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z" /></svg>;
@@ -99,6 +109,8 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
   const fileRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const { s, busy, photos } = engine;
+  // The coach is for signed-in accounts (the server checks); signed out, the message box becomes a sign-in prompt.
+  const signedIn = !!useAppState((st) => st.user);
 
   // Keep the log scrolled to the newest message (coach.js render()).
   useLayoutEffect(() => {
@@ -156,6 +168,7 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
               </div>
             );
             case "error": return <div className="coach-msg error" role="alert" key={i}>{v.text}</div>;
+            case "signin": return <SignInPrompt key={i} />;
             case "season": return v.season && Array.isArray(v.season.phases) && v.season.phases.length ? <SeasonSavedCard key={i} season={v.season} onSee={() => engine.setTab("profile")} /> : null;
             case "plan": return v.plan && Array.isArray(v.plan.sessions) ? <PlanCard key={i} engine={engine} plan={v.plan} source={i} /> : null;
             default: return null;
@@ -168,7 +181,8 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
           </div>
         ) : null}
       </div>
-      <div className="coach-chips" id="coachChips" hidden={!!busy || !s.view.length}>
+      {signedIn ? null : <SignInPrompt bar />}
+      <div className="coach-chips" id="coachChips" hidden={!!busy || !s.view.length || !signedIn}>
         {CHIPS.map((c) => <button type="button" className="chip" key={c} onClick={() => engine.chip(c)}>{c}</button>)}
       </div>
       <div className="coach-photos" id="coachPhotos" hidden={!photos.length} aria-label="Photos to send">
@@ -179,7 +193,7 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
           </span>
         ))}
       </div>
-      <form className="coach-form" id="coachForm" data-busy={busy ? "true" : undefined} ref={formRef} onSubmit={(e) => { e.preventDefault(); engine.submit(); }}>
+      <form className="coach-form" id="coachForm" hidden={!signedIn} data-busy={busy ? "true" : undefined} ref={formRef} onSubmit={(e) => { e.preventDefault(); engine.submit(); }}>
         <button type="button" className="icon-btn coach-attach" id="coachAttach" aria-label="Add photos of an activity" title="Add photos (up to 3)" disabled={engine.attachDisabled} onClick={() => fileRef.current?.click()}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2" /><circle cx="12" cy="13" r="3.5" /><path d="M8.5 6l1.5-2.5h4L15.5 6" /></svg>
         </button>

@@ -167,8 +167,11 @@ async function botApi(env, method, body) {
  * webhook at this Worker's /telegram and sets the command menu, so the token never leaves Cloudflare.
  */
 export async function telegramSetup(request, env) {
+  // Setup has its own secret: the webhook secret is repeated by Telegram on every update, so it
+  // shouldn't also be the key to re-point the webhook. Without TELEGRAM_SETUP_SECRET, setup is off.
   const secret = String(env.TELEGRAM_WEBHOOK_SECRET || "").trim();
-  if (request.method !== "POST" || !secret || !sameSecret(request.headers.get("x-setup-secret"), secret)) {
+  const setupSecret = String(env.TELEGRAM_SETUP_SECRET || "").trim();
+  if (request.method !== "POST" || !secret || !setupSecret || !sameSecret(request.headers.get("x-setup-secret"), setupSecret)) {
     return new Response("Forbidden", { status: 403 });
   }
   const url = new URL("/telegram", request.url).toString();

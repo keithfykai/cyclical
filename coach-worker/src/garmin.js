@@ -107,19 +107,9 @@ export async function handleGarmin(request, cors, fetchImpl = fetch, env = undef
   const auth = request.headers.get("authorization");
   const accept = request.headers.get("accept");
   if (isFirebaseAuth(auth)) return storedKeyProxy(request, upstream, url.search, accept, headers, fetchImpl, env, deps);
-
-  const fwd = {};
-  if (auth) fwd.authorization = auth;
-  if (accept) fwd.accept = accept;
-
-  let res;
-  try {
-    res = await forward(upstream, url.search, request.method, fwd, accept, fetchImpl);
-  } catch {
-    // Deliberately no details: they could echo the request.
-    return plain("Garmin could not be reached.", 502, headers);
-  }
-  return toClient(res, headers);
+  // The old passthrough (a Garmin token or key sent by the browser) is retired: it let anyone
+  // with an allowed Origin header use this Worker as a relay. Only signed-in accounts sync now.
+  return plain("Sign in to sync Garmin.", 401, headers);
 }
 
 /** One upstream call, following one vetted redirect for activity-file downloads. */
