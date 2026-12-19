@@ -155,3 +155,36 @@ test("there are only 50 route slots, and routes stay private and well-formed", a
   // Renaming can't rewrite when it was saved.
   assert.equal(await writeRoute(a.token, `users/${a.uid}/routes/r01`, route), 403);
 });
+
+// ---------- Past coach conversations: users/{uid}/chats/h00-h19 ----------
+const pastChat = { session: "3f2b8c1e-0000-4000-8000-000000000000", title: "Plan my training week", data: JSON.stringify({ messages: [{ role: "user", content: "hi" }], view: [], session: "s", day: "2026-12-18" }), day: "2026-12-18" };
+
+test("an athlete can put away, list, read and delete their own past chats", async () => {
+  const a = await signUp();
+  assert.equal(await write(a.token, `users/${a.uid}/chats/h00`, pastChat), 200);
+  assert.equal(await write(a.token, `users/${a.uid}/chats/h19`, { ...pastChat, title: "Tired today" }), 200);
+  assert.equal(await read(a.token, `users/${a.uid}/chats/h00`), 200);
+  const r = await fetch(`${DB}/users/${a.uid}/chats`, { headers: { authorization: `Bearer ${a.token}` } });
+  assert.equal(r.status, 200);
+  assert.equal(((await r.json()).documents || []).length, 2);
+  assert.equal(await write(a.token, `users/${a.uid}/chats/h00`, { ...pastChat, title: "Renamed" }), 200);
+  assert.equal(await remove(a.token, `users/${a.uid}/chats/h00`), 200);
+});
+
+test("there are only 20 chat slots, and past chats stay private and well-formed", async () => {
+  const a = await signUp(), b = await signUp();
+  for (const slot of ["h20", "h99", "chat1", "r00"]) assert.equal(await write(a.token, `users/${a.uid}/chats/${slot}`, pastChat), 403, slot);
+  assert.equal(await write(a.token, `users/${a.uid}/chats/h01`, pastChat), 200);
+  assert.equal(await read(b.token, `users/${a.uid}/chats/h01`), 403);
+  assert.equal(await write(b.token, `users/${a.uid}/chats/h02`, pastChat), 403);
+  assert.equal(await remove(b.token, `users/${a.uid}/chats/h01`), 403);
+  assert.equal(await read(null, `users/${a.uid}/chats/h01`), 403);
+  const lb = await fetch(`${DB}/users/${a.uid}/chats`, { headers: { authorization: `Bearer ${b.token}` } });
+  assert.equal(lb.status, 403);
+  const { title, ...noTitle } = pastChat;
+  for (const bad of [
+    { ...pastChat, title: "x".repeat(81) }, { ...pastChat, data: "x".repeat(300001) }, { ...pastChat, day: "yesterday" },
+    { ...pastChat, session: "s".repeat(65) }, { ...pastChat, extra: "field" }, noTitle, { ...pastChat, title: 5 },
+  ]) assert.equal(await write(a.token, `users/${a.uid}/chats/h03`, bad), 403);
+  assert.equal(await write(a.token, `users/${a.uid}/chats/h03`, pastChat, { stamp: false }), 403);
+});

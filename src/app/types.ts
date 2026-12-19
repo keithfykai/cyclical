@@ -453,6 +453,8 @@ export interface CoachState {
   messages: ChatMessage[];
   view: unknown[];
   session: string;
+  /** The Singapore day of the chat's last message (a new day starts a new chat). */
+  day?: string;
 }
 
 export interface CoachService {

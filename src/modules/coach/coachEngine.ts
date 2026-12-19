@@ -15,6 +15,7 @@ import { isPhone } from "../../shared/html.ts";
 import { appContext, todaySG } from "./appContext.ts";
 import { buildCoachContext } from "./coachContext.ts";
 import { raceCacheFresh, sgDay } from "./races.ts";
+import { archiveChat, deleteChat, hasConversation, loadChat } from "./chatHistory.ts";
 import { KEEP_MESSAGES, KEEP_VIEW, MAX_FILE_BYTES, MAX_PHOTOS, MAX_ROUNDS, TOOL_LABEL, firstSentences } from "./labels.ts";
 
 // ---------- Types ----------
@@ -45,10 +46,12 @@ export interface CoachData {
   messages: ChatMessage[];
   view: ViewItem[];
   session: string;
+  /** The Singapore day of the chat's last message (a new day starts a new chat). */
+  day?: string;
 }
 
 export interface Photo { full: string; thumb: string }
-export type Tab = "chat" | "profile";
+export type Tab = "chat" | "profile" | "history";
 /** Where a plan card's plan comes from: a chat view index, the current week, or a stored week by its first date. */
 export type PlanSource = number | "current" | `week:${string}`;
 export interface Race {
@@ -206,25 +209,65 @@ export class CoachEngine {
   setOpen(open: boolean): void {
     setAppState({ coachOpen: open });
     if (open) {
+      this.freshForToday();
       this.focusInputSeq++;
       this.render();
     }
   }
   setTab(next: Tab): void {
     this.tab = next;
-    if (next === "chat") this.render(); else this.renderProfile();
+    if (next === "profile") this.renderProfile(); else this.render();
   }
   setDraft(text: string): void {
     this.draft = text;
     this.bump();
   }
-  /** New conversation: keeps the profile and plan. */
+  /**
+   * New conversation: keeps the profile and plan, and puts the current conversation away in the
+   * account's chat history (signed in) so it can be reopened from Chats.
+   */
   newChat(): void {
     if (this.busy) return;
+    void archiveChat(this.snapshot());
     const keep = { profile: this.s.profile, plan: this.s.plan };
     this.s = { messages: [], view: [], session: newSession(), ...keep };
+    this.tab = "chat";
     this.save();
     this.render();
+  }
+  /** The current conversation, for the chat history. */
+  private snapshot() {
+    const s = this.s;
+    return { messages: s.messages.slice(), view: s.view.slice() as { type: string; text?: string }[], session: s.session, ...(s.day ? { day: s.day } : {}) };
+  }
+  /**
+   * A conversation from an earlier day is put away and a fresh one starts: the coach still knows
+   * the athlete from the profile, plan and training data sent with every message.
+   */
+  freshForToday(): void {
+    const s = this.s;
+    if (this.busy || !s.day || s.day >= sgDay() || !hasConversation(s)) return;
+    const tab = this.tab; // stay on the tab the athlete was on
+    this.newChat();
+    this.tab = tab;
+  }
+  /** Reopen a past conversation from Chats: the current one is put away first. */
+  async openPast(slot: string): Promise<boolean> {
+    if (this.busy) return false;
+    const past = await loadChat(slot);
+    if (!past || this.busy) return false;
+    if (hasConversation(this.s) && this.s.session !== past.session) await archiveChat(this.snapshot());
+    this.s = {
+      profile: this.s.profile, plan: this.s.plan,
+      messages: past.messages, view: past.view as ViewItem[], session: past.session || newSession(),
+      // Reopened today: it carries on as today's conversation.
+      day: sgDay(),
+    };
+    await deleteChat(slot); // it's the current conversation again
+    this.tab = "chat";
+    this.save();
+    this.render();
+    return true;
   }
   /** The message form's submit. */
   submit(): void {
@@ -481,6 +524,8 @@ export class CoachEngine {
    * instead of a user bubble and never carries photos. Resolves false when it wasn't answered.
    */
   async send(text: string, alert: string | null = null, kind: "live" | "auto" = "live"): Promise<boolean> {
+    // A conversation from an earlier day is put away first, so this message starts a fresh one.
+    this.freshForToday();
     const s = this.s;
     if (!this.url) {
       if (alert) return false; // no coach on this site: the live panel's own proposal stands
@@ -496,6 +541,7 @@ export class CoachEngine {
       this.save(); this.render();
       return false;
     }
+    s.day = sgDay();
     // Older photos become short notes; only this message's photos are sent in full.
     s.messages = L.stripImages(s.messages);
     this.planRejects = 0;
@@ -752,7 +798,7 @@ export class CoachEngine {
   /** Everything the coach keeps, for syncing to the athlete's account. */
   getState(): CoachState {
     const s = this.s;
-    return { profile: s.profile, plan: this.currentPlan, messages: s.messages, view: s.view, session: s.session };
+    return { profile: s.profile, plan: this.currentPlan, messages: s.messages, view: s.view, session: s.session, ...(s.day ? { day: s.day } : {}) };
   }
   /** Replace the coach's state (from the account), without reporting it back as a change. */
   setState(next: Partial<CoachState>): boolean {
@@ -763,6 +809,7 @@ export class CoachEngine {
       messages: Array.isArray(next.messages) ? next.messages : [],
       view: Array.isArray(next.view) ? (next.view as ViewItem[]) : [],
       session: next.session || newSession(),
+      ...(next.day ? { day: next.day } : {}),
     };
     this.save(false);
     this.render();

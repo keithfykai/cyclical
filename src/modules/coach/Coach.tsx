@@ -9,6 +9,7 @@ import { CoachEngine, getCoachEngine } from "./coachEngine.ts";
 import { CHIPS, THUMB } from "./labels.ts";
 import { PlanCard, PlanUpdateCard } from "./PlanCard.tsx";
 import { ProfileView } from "./ProfileView.tsx";
+import { ChatHistoryView } from "./ChatHistory.tsx";
 import { SeasonSavedCard } from "./SeasonCard.tsx";
 import * as L from "../../lib/index.ts";
 
@@ -22,6 +23,9 @@ export function useCoachEngine(): CoachEngine {
 export function Coach() {
   const engine = useCoachEngine();
   const open = useAppState((s) => s.coachOpen);
+  // However the panel was opened (the coach button, the phone's bottom bar, a link), a chat from an
+  // earlier day is put away first, so the coach opens on a fresh one.
+  useEffect(() => { if (open) getCoachEngine().freshForToday(); }, [open]);
   const btnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => registerService("coach", getCoachEngine().service()), []);
@@ -71,34 +75,40 @@ function Sparkle() {
 }
 
 function CoachPanel({ engine, open, onClose }: { engine: CoachEngine; open: boolean; onClose: () => void }) {
-  const chatTab = useRef<HTMLButtonElement>(null);
-  const profileTab = useRef<HTMLButtonElement>(null);
+  const refs = { chat: useRef<HTMLButtonElement>(null), history: useRef<HTMLButtonElement>(null), profile: useRef<HTMLButtonElement>(null) };
   const chat = engine.tab === "chat";
+  const TABS = ["chat", "history", "profile"] as const;
 
   const onTabsKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const next = engine.tab === "chat" ? "profile" : "chat";
+    const i = TABS.indexOf(engine.tab);
+    const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
     engine.setTab(next);
-    (next === "chat" ? chatTab.current : profileTab.current)?.focus();
+    refs[next].current?.focus();
   };
+  const tab = (key: (typeof TABS)[number], id: string, controls: string, label: string) => (
+    <button type="button" role="tab" id={id} ref={refs[key]} aria-selected={engine.tab === key ? "true" : "false"} aria-controls={controls} tabIndex={engine.tab === key ? 0 : -1} onClick={() => engine.setTab(key)}>{label}</button>
+  );
 
   return (
     <section className="coach-panel" id="coachPanel" hidden={!open} aria-labelledby="h-coach">
       <div className="coach-head">
         <div><h2 id="h-coach">AI Coach</h2><p>Plans your training week</p></div>
-        <button type="button" className="icon-btn" id="coachReset" title="New conversation" aria-label="Start a new conversation" onClick={() => engine.newChat()}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" /></svg>
+        <button type="button" className="icon-btn" id="coachReset" title="New chat" aria-label="Start a new chat" disabled={!!engine.busy} onClick={() => engine.newChat()}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" /></svg>
         </button>
         <button type="button" className="icon-btn" id="coachClose" aria-label="Close AI Coach" onClick={onClose}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </div>
       <div className="coach-tabs" role="tablist" aria-label="AI Coach" onKeyDown={onTabsKey}>
-        <button type="button" role="tab" id="coachTabChat" ref={chatTab} aria-selected={chat ? "true" : "false"} aria-controls="coachChatView" tabIndex={chat ? 0 : -1} onClick={() => engine.setTab("chat")}>Chat</button>
-        <button type="button" role="tab" id="coachTabProfile" ref={profileTab} aria-selected={chat ? "false" : "true"} aria-controls="coachProfileView" tabIndex={chat ? -1 : 0} onClick={() => engine.setTab("profile")}>My profile</button>
+        {tab("chat", "coachTabChat", "coachChatView", "Chat")}
+        {tab("history", "coachTabHistory", "coachHistoryView", "History")}
+        {tab("profile", "coachTabProfile", "coachProfileView", "My profile")}
       </div>
       <ChatView engine={engine} open={open} hidden={!chat} />
-      <ProfileView engine={engine} hidden={chat} />
+      <ChatHistoryView engine={engine} hidden={engine.tab !== "history"} />
+      <ProfileView engine={engine} hidden={engine.tab !== "profile"} />
     </section>
   );
 }

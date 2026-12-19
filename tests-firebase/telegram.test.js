@@ -146,10 +146,13 @@ const lastTo = (chatId) => sent.filter((m) => m.chat_id === chatId).pop();
 let chatSeq = 7000 + Math.floor(Math.random() * 1000) * 10;
 const newChat = () => ++chatSeq;
 
-test("setup: registers the webhook with the secret, only with the secret", async () => {
-  const call = (secret) => worker.fetch(new Request("https://coach.example/telegram/setup", { method: "POST", headers: { "x-setup-secret": secret } }), ENV);
+test("setup: registers the webhook with the webhook secret, only with the separate setup secret", async () => {
+  const SETUP = "setup-secret-for-tests";
+  const call = (secret, env = { ...ENV, TELEGRAM_SETUP_SECRET: SETUP }) => worker.fetch(new Request("https://coach.example/telegram/setup", { method: "POST", headers: { "x-setup-secret": secret } }), env);
   assert.equal((await call("nope")).status, 403);
-  const res = await call(SECRET);
+  assert.equal((await call(SECRET)).status, 403, "the webhook secret Telegram repeats isn't enough");
+  assert.equal((await call(SETUP, ENV)).status, 403, "setup is off without TELEGRAM_SETUP_SECRET");
+  const res = await call(SETUP);
   assert.equal(res.status, 200);
   const hook = sent.find((m) => m.method === "setWebhook");
   assert.equal(hook.url, "https://coach.example/telegram");

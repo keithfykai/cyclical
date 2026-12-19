@@ -204,7 +204,7 @@ export class AccountEngine {
   getData(): SyncData {
     const coach = getService("coach");
     const c = coach ? coach.getState() : { profile: null, plan: null, messages: [], view: [], session: "" };
-    return { profile: c.profile, plan: c.plan, home: getAppState().home, chat: { messages: c.messages, view: c.view, session: c.session } };
+    return { profile: c.profile, plan: c.plan, home: getAppState().home, chat: { messages: c.messages, view: c.view, session: c.session, ...(c.day ? { day: c.day } : {}) } };
   }
   /** Apply the cloud copy here, without reporting it back as a local change. */
   applyData({ profile, plan, home, chat }: { profile?: CoachState["profile"]; plan?: CoachState["plan"]; home?: { p?: unknown; label?: string } | null; chat?: Partial<CoachState> }): void {

@@ -60,17 +60,22 @@ export interface ChatDoc<M = unknown, V = unknown> {
   messages: M[];
   view: V[];
   session: string;
+  /** The Singapore day (YYYY-MM-DD) of the chat's last message, so a new day starts a new chat. */
+  day?: string;
 }
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * The coach chat as one JSON string for users/{uid}/coach/chat, kept under maxChars by dropping
  * the oldest turns (messages restart at a user message, like the coach itself does).
  */
-export function chatDocData<M extends { role?: string }, V>({ messages = [], view = [], session = "" }: Partial<ChatDoc<M, V>> = {}, maxChars = 800000): string {
+export function chatDocData<M extends { role?: string }, V>({ messages = [], view = [], session = "", day }: Partial<ChatDoc<M, V>> = {}, maxChars = 800000): string {
   let m = messages.slice(), v = view.slice();
+  const d = day && DAY.test(day) ? { day } : {};
   for (;;) {
-    const data = JSON.stringify({ messages: m, view: v, session });
-    if (data.length <= maxChars || (!m.length && !v.length)) return data.length <= maxChars ? data : JSON.stringify({ messages: [], view: [], session });
+    const data = JSON.stringify({ messages: m, view: v, session, ...d });
+    if (data.length <= maxChars || (!m.length && !v.length)) return data.length <= maxChars ? data : JSON.stringify({ messages: [], view: [], session, ...d });
     m = m.slice(Math.ceil(m.length / 4));
     while (m.length && m[0].role !== "user") m.shift();
     v = v.slice(Math.ceil(v.length / 4));
@@ -81,7 +86,9 @@ export function chatDocData<M extends { role?: string }, V>({ messages = [], vie
 export function parseChatDoc(data: string): ChatDoc<any, any> {
   try {
     const j = JSON.parse(data);
-    return { messages: Array.isArray(j.messages) ? j.messages : [], view: Array.isArray(j.view) ? j.view : [], session: typeof j.session === "string" ? j.session : "" };
+    const out: ChatDoc<any, any> = { messages: Array.isArray(j.messages) ? j.messages : [], view: Array.isArray(j.view) ? j.view : [], session: typeof j.session === "string" ? j.session : "" };
+    if (typeof j.day === "string" && DAY.test(j.day)) out.day = j.day;
+    return out;
   } catch {
     return { messages: [], view: [], session: "" };
   }
