@@ -19,10 +19,10 @@ import {
 import type { GarminKeyStatus } from "../../services/garmin/garminAuth.ts";
 import {
   fetchAllActivities, fetchBodyBattery, fetchDailySummaries, fetchDailyVo2Max, fetchHeartRateZones,
-  fetchHrvSummaries, fetchProfileSettings, fetchSleepSummaries, fetchDailyStress, fetchDailySteps, isoDate,
+  fetchHrvSummaries, fetchProfileSettings, fetchSleepSummaries, fetchDailyStress, fetchDailySteps, fetchDailyHeartRate, isoDate,
 } from "../../services/garmin/garminApi.ts";
 import {
-  mapBodyBattery, mapDailySummaries, mapDailyStress, mapDailySteps, mapDisplayName, mapGarminActivity, mapHrv, mapHrZones, mapProfileAge,
+  mapBodyBattery, mapDailyHeartRate, mapDailySummaries, mapDailyStress, mapDailySteps, mapDisplayName, mapGarminActivity, mapHrv, mapHrZones, mapProfileAge,
   mapSleep, mapVo2, mergeWellness,
 } from "../../services/garmin/garminMapper.ts";
 import type { GarminZoneSet } from "../../services/garmin/garminMapper.ts";
@@ -402,7 +402,16 @@ async function syncWellness(guard: () => void): Promise<void> {
   );
 
   guard();
-  const merged = mergeWellness(...results.flat());
+  let merged = mergeWellness(...results.flat());
+  // Resting heart rate: when the summaries didn't carry it for a recent day, ask that day's heart
+  // rate (one call a day, the last 7 days only).
+  const recent = Array.from({ length: 7 }, (_, i) => isoDate(new Date(end.getTime() - i * DAY_MS)));
+  const missing = recent.filter((d) => !merged.some((w) => w.date === d && w.restingHeartRate));
+  if (missing.length) {
+    const extra = await Promise.all(missing.map(async (d) => mapDailyHeartRate(await settle(fetchDailyHeartRate(d)), d)));
+    guard();
+    merged = mergeWellness(merged, ...extra);
+  }
   if (!merged.length) return;
   // Keep previously-synced days that weren't re-fetched.
   const combined = trimCurves(mergeWellness(getAppState().garmin.wellness.map((w) => ({ ...w })), merged).slice(-WELLNESS_DAYS));

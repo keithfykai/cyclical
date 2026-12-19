@@ -187,6 +187,7 @@ export function AppShell() {
         <View name="training">
           <div className="page-head"><h2>Training</h2><p className="hint">Your plan, then readiness, load, trends, predictions and records from your devices.</p></div>
           <SlotTarget name="training.plan" />
+          <h3 className="tp-section-h">Your data</h3>
           <SlotTarget name="training.panel" />
         </View>
         <View name="profile">

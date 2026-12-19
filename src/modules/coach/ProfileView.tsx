@@ -11,12 +11,9 @@ import { todaySG } from "./appContext.ts";
 import { EXPERIENCE_LABEL, METHOD_ABOUT, METHOD_LABEL, PHASE_LABEL, RACE_GROUPS, RACE_LABEL, SWIM_LABEL, raceDay, sgDate, shortDay } from "./labels.ts";
 import { RACE_FILTER_LABEL, raceCourseFields, raceFields } from "./races.ts";
 import type { RaceFilter } from "./races.ts";
-import { PlanCard, WeekList } from "./PlanCard.tsx";
 import { WhereYouTrain } from "./WhereYouTrain.tsx";
-import { ClearPlan, RemoveRace } from "./ClearPlan.tsx";
-import { SeasonCard } from "./SeasonCard.tsx";
+import { RemoveRace } from "./ClearPlan.tsx";
 import { RaceList } from "./RaceList.tsx";
-import { sendPlanToIntervals, useIntervals } from "../training/intervalsSync.ts";
 
 /** The race summary at the top of Profile › Race. */
 function RaceSummary({ engine }: { engine: CoachEngine }) {
@@ -72,52 +69,6 @@ export function PreferencesSection({ engine }: { engine: CoachEngine }) {
       <WhereYouTrain engine={engine} />
       <PreferencesForm key={engine.profileKey} engine={engine} />
     </>
-  );
-}
-
-/** Training › Your plan: the season to your race, this week, and the plan buttons. */
-export function PlanSection({ engine }: { engine: CoachEngine }) {
-  const p = engine.s.profile || {};
-  const plan = engine.currentPlan;
-  const pr = plan && plan.sessions.length ? L.planProgress(plan) : null;
-  const pct = pr && pr.total ? Math.round((pr.done / pr.total) * 100) : 0;
-  return (
-    <section className="card tr-plan" aria-labelledby="tr-plan-h">
-      <div className="pf-head"><h3 id="tr-plan-h">Your training plan</h3>{plan && pr ? <span>{plan.week_start && plan.week_start > todaySG() ? "Starts " + shortDay(plan.week_start) + " · " : ""}{pr.done} of {pr.total} sessions done</span> : null}</div>
-      <SeasonCard engine={engine} />
-      {plan && pr ? (
-        <>
-          <div className="pf-bar" role="progressbar" aria-valuemin={0} aria-valuemax={pr.total} aria-valuenow={pr.done} aria-label="Sessions done"><i style={{ width: `${pct}%` }} /></div>
-          <ClearPlan engine={engine} title={plan.title} />
-          <PlanCard engine={engine} plan={plan} source="current" />
-          <WeekList engine={engine} current={plan} />
-          <div className="pf-plan-acts">
-            <button type="button" className="secondary pf-ask" disabled={!!engine.busy} onClick={() => { engine.setOpen(true); engine.planTraining(); }}>Plan my next week</button>
-            <SendToIntervals sessions={L.allPlanSessions(plan)} />
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="pf-empty">{p.race_date && !engine.season ? "No plan yet. The coach maps out the weeks to your race, then plans your first week day by day." : "No plan yet. The coach plans your week day by day."}</p>
-          <button type="button" className="primary pf-ask" disabled={!!engine.busy} onClick={() => { engine.setOpen(true); engine.planTraining(); }}>Plan my training</button>
-        </>
-      )}
-    </section>
-  );
-}
-
-/** With Intervals.icu connected: send the coming rides and runs to its calendar (and on to devices). */
-function SendToIntervals({ sessions }: { sessions: L.PlanSession[] }) {
-  const iv = useIntervals();
-  if (!iv.status?.connected) return null;
-  return (
-    <span className="pf-send">
-      <button type="button" className="secondary pf-ask" disabled={!!iv.busy} onClick={() => void sendPlanToIntervals(sessions, todaySG())}>
-        {iv.busy === "sending" ? "Sending…" : "Send to Intervals.icu"}
-      </button>
-      {iv.note ? <span className="hint" role="status">{iv.note}</span> : null}
-      {iv.error ? <span className="ch-error" role="alert">{iv.error}</span> : null}
-    </span>
   );
 }
 

@@ -198,6 +198,9 @@ export const fetchBodyBattery = (start: string, end: string) =>
 
 export const fetchDailySummaries = (start: string, end: string) =>
   get<unknown>("/usersummary-service/v2/dailysummaries", { startDate: start, endDate: end });
+/** One day's heart rate (resting, min, max), used when the summaries don't carry resting HR. */
+export const fetchDailyHeartRate = (date: string) =>
+  get<unknown>("/wellness-service/wellness/dailyHeartRate", { date });
 
 export const fetchDailyStress = (start: string, end: string) =>
   get<unknown>(`/usersummary-service/stats/stress/daily/${start}/${end}`);

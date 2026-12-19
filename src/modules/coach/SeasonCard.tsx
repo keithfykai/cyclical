@@ -12,7 +12,7 @@ const MILESTONE_ICON: Record<string, string> = {
   long_ride: "🚴", long_run: "🏃", long_swim: "🏊", brick: "🚴🏃", rehearsal: "🎽", test: "⏱️", open_water: "🌊", race: "🏁", other: "📌",
 };
 
-function Milestones({ list }: { list: SeasonMilestone[] }) {
+export function Milestones({ list }: { list: SeasonMilestone[] }) {
   if (!list.length) return null;
   return (
     <ul className="season-ms">
@@ -26,7 +26,7 @@ function Milestones({ list }: { list: SeasonMilestone[] }) {
   );
 }
 
-function Timeline({ season, today }: { season: Season; today: string }) {
+export function Timeline({ season, today }: { season: Season; today: string }) {
   const { segments, todayPct } = seasonTimeline(season, today);
   return (
     <div className="season-line" role="img" aria-label={`Season phases: ${segments.map((s) => SEASON_PHASE_LABEL[s.phase]).join(", ")}`}>

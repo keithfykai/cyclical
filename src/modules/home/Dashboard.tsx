@@ -17,6 +17,7 @@ import type { Part, Tone } from "./assessment.ts";
 import { activitiesByDate, addDays, mondayOf, sessionStatus, sgDate } from "./calendar.ts";
 import { Race } from "./RaceWeek.tsx";
 import { Sparkline } from "./Sparkline.tsx";
+import * as G from "./glance.ts";
 import { useCoachPlan } from "./useCoachPlan.ts";
 import "./progress.css";
 import "./dashboard.css";
@@ -166,8 +167,20 @@ const STATUS_WORD: Record<DayState, string> = { done: "done", missed: "missed", 
 function Week({ d }: { d: Dash }) {
   const engine = getCoachEngine();
   const byDate = useMemo(() => activitiesByDate(d.connected ? d.activities : []), [d.activities, d.connected]);
-  const monday = mondayOf(d.today);
+  // 0 is this week; back and forward through the plan's weeks and your past training.
+  const [offset, setOffset] = useState(0);
+  const monday = addDays(mondayOf(d.today), offset * 7);
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const title = offset === 0 ? "This week" : offset === -1 ? "Last week" : offset === 1 ? "Next week" : `Week of ${WEEKDAY(monday)} ${Number(monday.slice(8))} ${new Date(`${monday}T00:00:00Z`).toLocaleDateString("en-SG", { month: "short", timeZone: "UTC" })}`;
+  const range = `${Number(days[0].slice(8))} ${new Date(`${days[0]}T00:00:00Z`).toLocaleDateString("en-SG", { month: "short", timeZone: "UTC" })} – ${Number(days[6].slice(8))} ${new Date(`${days[6]}T00:00:00Z`).toLocaleDateString("en-SG", { month: "short", timeZone: "UTC" })}`;
+  const nav = (
+    <span className="wk-nav">
+      <button type="button" className="icon-btn wk-step" aria-label="Previous week" onClick={() => setOffset((o) => o - 1)}>‹</button>
+      <span className="wk-range">{range}</span>
+      <button type="button" className="icon-btn wk-step" aria-label="Next week" onClick={() => setOffset((o) => o + 1)}>›</button>
+      {offset !== 0 ? <button type="button" className="link-btn wk-today" onClick={() => setOffset(0)}>This week</button> : null}
+    </span>
+  );
   const all = L.allPlanSessions(d.plan);
   const rows = days.map((date) => {
     const list = all.filter((s) => s.date === date);
@@ -180,18 +193,18 @@ function Week({ d }: { d: Dash }) {
   const work = rows.flatMap((r) => r.work);
   if (!work.length && !rows.some((r) => r.st === "rest")) {
     return (
-      <Section title="This week">
-        <p className="dsec-lead">{all.length ? "Nothing planned for this week." : "No training plan yet."}</p>
-        <button type="button" className="primary small-btn" disabled={!!engine.busy} onClick={() => { engine.setOpen(true); engine.planTraining(); }}>{all.length ? "Plan this week" : "Plan my training"}</button>
+      <Section title={title} meta={all.length ? nav : undefined}>
+        <p className="dsec-lead">{!all.length ? "No training plan yet." : offset < 0 ? "No plan for that week." : offset > 0 ? "Not planned yet. The coach plans a week at a time." : "Nothing planned for this week."}</p>
+        {offset === 0 || !all.length ? <button type="button" className="primary small-btn" disabled={!!engine.busy} onClick={() => { engine.setOpen(true); engine.planTraining(); }}>{all.length ? "Plan this week" : "Plan my training"}</button> : null}
       </Section>
     );
   }
   const done = work.filter((s) => sessionStatus(s, byDate.get(s.date) ?? [], d.today) === "done");
   // The plan week's own focus line ("Aerobic base, one long run"), when the coach gave one.
-  const focus = L.planWeeks(d.plan).find((w) => { const [a, b] = L.weekRange(w); return a <= d.today && d.today <= b; })?.focus || "";
+  const focus = L.planWeeks(d.plan).find((w) => { const [a, b] = L.weekRange(w); return a <= monday && monday <= b || (a <= days[6] && days[6] <= b); })?.focus || "";
   const hrs = (xs: L.PlanSession[]) => Math.round((xs.reduce((t, x) => t + L.sessionMinutes(x), 0) / 60) * 10) / 10;
   return (
-    <Section title="This week" meta={`${done.length} of ${work.length} done`}>
+    <Section title={title} meta={nav}>
       {focus ? <p className="wd-focus">{focus}</p> : null}
       <ol className="week-dots">
         {rows.map((r) => {
@@ -205,7 +218,7 @@ function Week({ d }: { d: Dash }) {
           );
         })}
       </ol>
-      <div className="wd-hours"><div className="pg-bar"><i style={{ width: `${hrs(work) ? (hrs(done) / hrs(work)) * 100 : 0}%` }} /></div><span>{hrs(done)} of {hrs(work)} h</span></div>
+      <div className="wd-hours"><div className="pg-bar"><i style={{ width: `${hrs(work) ? (hrs(done) / hrs(work)) * 100 : 0}%` }} /></div><span>{done.length} of {work.length} done · {hrs(done)} of {hrs(work)} h</span></div>
       {/* Every day of the week, Monday to Sunday, with what's planned and how it went. */}
       <ol className="wd-days" aria-label="This week's plan, day by day">
         {rows.map((r) => {
@@ -231,7 +244,7 @@ function Week({ d }: { d: Dash }) {
           );
         })}
       </ol>
-      {work.length && done.length === work.length ? <p className="wd-done-note">Every session done this week. Nice work!</p> : null}
+      {work.length && done.length === work.length ? <p className="wd-done-note">Every session done{offset === 0 ? " this week" : ""}. Nice work!</p> : null}
     </Section>
   );
 }
@@ -287,32 +300,45 @@ function Drivers({ d }: { d: Dash }) {
 
 // ─── At a glance ────────────────────────────────────────────────────────────
 
-function last7(wellness: readonly DailyWellness[], today: string, pick: (w: DailyWellness) => number | undefined): (number | null)[] {
-  return Array.from({ length: 7 }, (_, i) => { const w = wellness.find((x) => x.date === addDays(today, i - 6)); const v = w ? pick(w) : undefined; return typeof v === "number" ? v : null; });
+/** Seven little bars (today in the brand colour) with a dashed line at the athlete's normal. */
+function MiniBars({ bars, normal, label, today }: { bars: (number | null)[]; normal: number | null; label: string; today: string }) {
+  const vals = bars.filter((x): x is number => x !== null);
+  const max = Math.max(...vals, normal ?? 0, 1);
+  const min = Math.min(...vals, normal ?? Infinity);
+  // Start the scale a little under the lowest value, so day-to-day changes show (HRV 40 vs 44).
+  const floor = vals.length && min !== Infinity ? Math.max(0, min - (max - min) * 0.6 - max * 0.05) : 0;
+  const h = (v: number) => Math.max(8, ((v - floor) / (max - floor || 1)) * 100);
+  const letters = bars.map((_, i) => new Date(Date.parse(`${addDays(today, i - 6)}T00:00:00Z`)).toLocaleDateString("en-SG", { weekday: "narrow", timeZone: "UTC" }));
+  return (
+    <div className="gl-bars" role="img" aria-label={`${label}, last 7 days`}>
+      {normal !== null ? <i className="gl-normal" style={{ bottom: `calc(14px + (100% - 14px) * ${h(normal) / 100})` }} aria-hidden="true" /> : null}
+      {bars.map((v, i) => (
+        <span key={i} className={`gl-bar${i === 6 ? " is-today" : ""}${v === null ? " is-empty" : ""}`}>
+          <i style={{ height: v === null ? undefined : `${h(v)}%` }} />
+          <small>{letters[i]}</small>
+        </span>
+      ))}
+    </div>
+  );
 }
 
 function Glance({ d }: { d: Dash }) {
-  // A full-width strip of tiles under the cards.
+  // WHOOP/Oura-style tiles: the latest value, a status in words, how it compares with your normal,
+  // and the week as bars. Logic: glance.ts.
   const tiles = useMemo(() => {
     const w = d.wellness, t = d.today;
-    const lastOf = (xs: (number | null)[]) => [...xs].reverse().find((x) => x !== null) ?? null;
-    const sleep = last7(w, t, (x) => (x.sleepSeconds ? x.sleepSeconds / 3600 : undefined));
-    const hrv = last7(w, t, (x) => x.hrv), rhr = last7(w, t, (x) => x.restingHeartRate), vo2 = last7(w, t, (x) => x.vo2Max ?? x.vo2MaxCycling);
-    const week = Array.from({ length: 7 }, (_, i) => { const day = addDays(t, i - 6); return d.activities.filter((a) => sgDate(a.startTime) === day && sportOf(a.type) !== "other").reduce((s, a) => s + a.distance, 0); });
-    const num = (v: number | null, f: (n: number) => string) => (v === null ? "–" : f(v));
-    return [
-      { key: "sleep", label: "Sleep", value: num(lastOf(sleep), (v) => `${Math.floor(v)}h ${String(Math.round((v % 1) * 60)).padStart(2, "0")}`), values: sleep },
-      { key: "hrv", label: "HRV", value: num(lastOf(hrv), (v) => `${Math.round(v)} ms`), values: hrv },
-      { key: "rhr", label: "Resting HR", value: num(lastOf(rhr), (v) => `${Math.round(v)} bpm`), values: rhr },
-      { key: "vo2", label: "VO2 max", value: num(lastOf(vo2), (v) => String(Math.round(v))), values: vo2 },
-      { key: "km", label: "Last 7 days", value: `${Math.round(week.reduce((a, b) => a + b, 0))} km`, values: week, bars: true },
-    ];
+    const sports = d.activities.filter((a) => sportOf(a.type) !== "other");
+    const daily = Array.from({ length: 7 }, (_, i) => { const day = addDays(t, i - 6); return sports.filter((a) => sgDate(a.startTime) === day).reduce((s, a) => s + a.distance, 0); });
+    const weekAgo = addDays(t, -6), twoWeeksAgo = addDays(t, -13);
+    const prev = sports.filter((a) => { const day = sgDate(a.startTime); return day >= twoWeeksAgo && day < weekAgo; }).reduce((s, a) => s + a.distance, 0);
+    const workouts = sports.filter((a) => sgDate(a.startTime) >= weekAgo).length;
+    return [G.sleepTile(w, t), G.hrvTile(w, t), G.rhrTile(w, t), G.vo2Tile(w, t), G.distanceTile(daily, prev, workouts)];
   }, [d.wellness, d.today, d.activities]);
   if (!d.connected) {
     return (
       <Section title="At a glance" wide>
-        <p className="dsec-lead">Connect Garmin for sleep, HRV, VO2 max and distance.</p>
-        <button type="button" className="secondary small-btn" onClick={() => getService("account")?.open()}>Connect Garmin</button>
+        <p className="dsec-lead">Connect Garmin or Intervals.icu (COROS, WHOOP, Polar, Oura…) for sleep, HRV, resting heart rate, VO2 max and distance.</p>
+        <button type="button" className="secondary small-btn" onClick={() => openView("profile")}>Connect a device</button>
       </Section>
     );
   }
@@ -320,10 +346,14 @@ function Glance({ d }: { d: Dash }) {
     <Section title="At a glance" wide meta={<button type="button" className="link-btn" onClick={() => openView("training")}>More</button>}>
       <div className="glance">
         {tiles.map((x) => (
-          <button key={x.key} type="button" className="glance-tile" onClick={() => openView("training")}>
-            <span className="glance-label">{x.label}</span>
-            <b>{x.value}</b>
-            <Sparkline values={x.values} kind={x.bars ? "bars" : "line"} width={90} height={22} label={`${x.label}, last 7 days`} />
+          <button key={x.key} type="button" className={`glance-tile tone-${x.tone}`} onClick={() => openView("training")}>
+            <span className="gl-top">
+              <span className="gl-label"><span aria-hidden="true">{x.icon}</span> {x.label}</span>
+              <span className="gl-status">{x.status}</span>
+            </span>
+            <span className="gl-value">{x.value ?? "–"}{x.value && x.unit ? <small>{x.unit}</small> : null}</span>
+            <span className="gl-note">{x.note}</span>
+            <MiniBars bars={x.bars} normal={x.normal} label={x.label} today={d.today} />
           </button>
         ))}
       </div>

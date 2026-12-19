@@ -8,7 +8,8 @@ import { getService, registerService, useAppState } from "../../app/store.ts";
 import { CoachEngine, getCoachEngine } from "./coachEngine.ts";
 import { CHIPS, THUMB } from "./labels.ts";
 import { PlanCard, PlanUpdateCard } from "./PlanCard.tsx";
-import { PersonalSection, PlanSection, PreferencesSection, RaceSection } from "./ProfileView.tsx";
+import { PersonalSection, PreferencesSection, RaceSection } from "./ProfileView.tsx";
+import { TrainingPlan } from "./TrainingPlan.tsx";
 import { openView } from "../../app/views.ts";
 import { ChatHistoryView } from "./ChatHistory.tsx";
 import { SeasonSavedCard } from "./SeasonCard.tsx";
@@ -60,7 +61,7 @@ export function Coach() {
       <InSlot name="profile.personal"><PersonalSection engine={engine} /></InSlot>
       <InSlot name="profile.preferences"><PreferencesSection engine={engine} /></InSlot>
       <InSlot name="profile.race"><RaceSection engine={engine} /></InSlot>
-      <InSlot name="training.plan"><PlanSection engine={engine} /></InSlot>
+      <InSlot name="training.plan"><TrainingPlan engine={engine} /></InSlot>
     </>
   );
 }

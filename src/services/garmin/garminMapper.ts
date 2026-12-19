@@ -143,6 +143,8 @@ export function mapSleep(res: unknown): WellnessPart[] {
     return date && (secs != null || score != null)
       ? [compact({
           date, sleepSeconds: secs, sleepScore: score,
+          // Sleep summaries often carry the night's resting heart rate too.
+          restingHeartRate: findRestingHr(raw),
           deepSleepSeconds: num(o?.deepSleepSeconds, o?.deepSleepDuration),
           lightSleepSeconds: num(o?.lightSleepSeconds, o?.lightSleepDuration),
           remSleepSeconds: num(o?.remSleepSeconds, o?.remSleepDuration),
@@ -172,13 +174,42 @@ export function mapBodyBattery(res: unknown): WellnessPart[] {
   });
 }
 
+const RHR_KEYS = /^(restingHeartRate|restingHeartRateValue|restingHeartRateInBeatsPerMinute|restingHr|rhr|restingHeartRateBpm)$/i;
+/**
+ * Resting heart rate wherever Garmin put it: Garmin publishes no schema for the Personal API and
+ * its responses name it differently (restingHeartRate, restingHeartRateInBeatsPerMinute…), at the
+ * top level or nested. Searches a few levels down for a plausible value (25-120 bpm).
+ */
+export function findRestingHr(o: unknown, depth = 0): number | undefined {
+  if (!o || typeof o !== "object" || depth > 3) return undefined;
+  for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+    if (RHR_KEYS.test(k)) {
+      const n = typeof v === "number" ? v : v && typeof v === "object" ? num((v as Record<string, unknown>).value) : undefined;
+      if (n != null && n >= 25 && n <= 120) return Math.round(n);
+    }
+  }
+  for (const v of Object.values(o as Record<string, unknown>)) {
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      const n = findRestingHr(v, depth + 1);
+      if (n != null) return n;
+    }
+  }
+  return undefined;
+}
+
+/** /wellness-service/wellness/dailyHeartRate?date=…: that day's resting heart rate. */
+export function mapDailyHeartRate(res: unknown, date: string): WellnessPart[] {
+  const rhr = findRestingHr(res);
+  return rhr != null ? [{ date, restingHeartRate: rhr }] : [];
+}
+
 export function mapDailySummaries(res: unknown): WellnessPart[] {
   return asArray(res, "data").flatMap((o) => {
     const date = dateOf(o);
     return date
       ? [compact({
           date,
-          restingHeartRate: num(o?.restingHeartRate, o?.restingHeartRateValue),
+          restingHeartRate: findRestingHr(o),
           avgStress: num(o?.averageStressLevel, o?.avgStressLevel),
           steps: num(o?.totalSteps, o?.steps),
           stepGoal: num(o?.dailyStepGoal, o?.stepGoal),

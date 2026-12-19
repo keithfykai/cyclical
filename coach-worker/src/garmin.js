@@ -40,6 +40,8 @@ export const GARMIN_ROUTES = Object.freeze([
   { method: "GET", path: "/usersummary-service/stats/steps/daily", kind: "dated" },
   { method: "GET", path: "/biometric-service/heartRateZones/v2", kind: "exact" },
   { method: "GET", path: "/userprofile-service/userprofile/settings", kind: "exact" },
+  // One day's heart rate (resting HR when the daily summaries leave it out): ?date=YYYY-MM-DD.
+  { method: "GET", path: "/wellness-service/wellness/dailyHeartRate", kind: "exact" },
   // Original activity file (ZIP holding a .fit) for splits and the GPS track.
   { method: "GET", path: GARMIN_DOWNLOAD_PATH, kind: "id" },
 ]);
