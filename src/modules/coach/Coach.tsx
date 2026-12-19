@@ -55,6 +55,11 @@ export function Coach() {
   );
 }
 
+/** The coach's mark beside its replies, as ChatGPT shows its logo. */
+function Sparkle() {
+  return <svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9zM19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z" /></svg>;
+}
+
 function CoachPanel({ engine, open, onClose }: { engine: CoachEngine; open: boolean; onClose: () => void }) {
   const chatTab = useRef<HTMLButtonElement>(null);
   const profileTab = useRef<HTMLButtonElement>(null);
@@ -101,6 +106,14 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
     if (log) log.scrollTop = log.scrollHeight;
   }, [engine.logSeq, hidden, open]);
 
+  // The message box grows with what's typed, up to about eight lines (then it scrolls).
+  useLayoutEffect(() => {
+    const t = inputRef.current;
+    if (!t) return;
+    t.style.height = "auto";
+    t.style.height = `${Math.min(t.scrollHeight, 200)}px`;
+  }, [engine.draft, hidden, open]);
+
   // Focus the message box when the panel opens (after 50 ms, as before) or photos were added.
   const seq = engine.focusInputSeq;
   useEffect(() => {
@@ -113,9 +126,13 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
     <div className="coach-view" id="coachChatView" role="tabpanel" aria-labelledby="coachTabChat" hidden={hidden}>
       <div className="coach-log" id="coachLog" role="log" aria-live="polite" ref={logRef}>
         {!s.view.length ? (
-          <div className="coach-msg coach">
-            <p>Hi! I'm your AI endurance coach, for triathlon, running, cycling and open-water swimming. I can plan your training week around your race or goal, your schedule and Singapore's weather, then build each ride and run on the map.</p>
-            <p>Tap <b>Plan my training week</b> below to start, or ask me anything.</p>
+          <div className="coach-welcome">
+            <span className="coach-mark big" aria-hidden="true"><Sparkle /></span>
+            <h3>What can I help with?</h3>
+            <p>Your AI coach for triathlon, running, cycling and open-water swimming. I plan your week around your race, your time and Singapore's weather.</p>
+            <div className="coach-starters">
+              {CHIPS.map((c) => <button type="button" key={c} disabled={!!busy} onClick={() => engine.chip(c)}>{c}</button>)}
+            </div>
           </div>
         ) : s.view.map((v, i) => {
           switch (v.type) {
@@ -132,16 +149,26 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
             case "live": return <div className="coach-msg live-note" key={i}>📍 {v.text}</div>;
             case "plan-update": return <PlanUpdateCard key={i} v={v} onSeePlan={() => engine.setTab("profile")} />;
             // coachText escapes the text before adding its own markup.
-            case "coach": return <div className="coach-msg coach" key={i} dangerouslySetInnerHTML={{ __html: L.coachText(v.text) }} />;
+            case "coach": return (
+              <div className="coach-turn" key={i}>
+                <span className="coach-mark" aria-hidden="true"><Sparkle /></span>
+                <div className="coach-msg coach" dangerouslySetInnerHTML={{ __html: L.coachText(v.text) }} />
+              </div>
+            );
             case "error": return <div className="coach-msg error" role="alert" key={i}>{v.text}</div>;
             case "season": return v.season && Array.isArray(v.season.phases) && v.season.phases.length ? <SeasonSavedCard key={i} season={v.season} onSee={() => engine.setTab("profile")} /> : null;
             case "plan": return v.plan && Array.isArray(v.plan.sessions) ? <PlanCard key={i} engine={engine} plan={v.plan} source={i} /> : null;
             default: return null;
           }
         })}
-        {busy ? <div className="coach-msg coach typing" aria-label="Coach is working"><span id="coachStatus">{busy}</span></div> : null}
+        {busy ? (
+          <div className="coach-turn">
+            <span className="coach-mark" aria-hidden="true"><Sparkle /></span>
+            <div className="coach-msg coach typing" aria-label="Coach is working"><i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" /><span id="coachStatus">{busy}</span></div>
+          </div>
+        ) : null}
       </div>
-      <div className="coach-chips" id="coachChips" hidden={!!busy}>
+      <div className="coach-chips" id="coachChips" hidden={!!busy || !s.view.length}>
         {CHIPS.map((c) => <button type="button" className="chip" key={c} onClick={() => engine.chip(c)}>{c}</button>)}
       </div>
       <div className="coach-photos" id="coachPhotos" hidden={!photos.length} aria-label="Photos to send">
@@ -152,7 +179,7 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
           </span>
         ))}
       </div>
-      <form className="coach-form" id="coachForm" ref={formRef} onSubmit={(e) => { e.preventDefault(); engine.submit(); }}>
+      <form className="coach-form" id="coachForm" data-busy={busy ? "true" : undefined} ref={formRef} onSubmit={(e) => { e.preventDefault(); engine.submit(); }}>
         <button type="button" className="icon-btn coach-attach" id="coachAttach" aria-label="Add photos of an activity" title="Add photos (up to 3)" disabled={engine.attachDisabled} onClick={() => fileRef.current?.click()}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2" /><circle cx="12" cy="13" r="3.5" /><path d="M8.5 6l1.5-2.5h4L15.5 6" /></svg>
         </button>
@@ -166,16 +193,18 @@ function ChatView({ engine, open, hidden }: { engine: CoachEngine; open: boolean
         />
         <label htmlFor="coachInput" className="sr-only">Message the coach</label>
         <textarea
-          id="coachInput" rows={2} placeholder="Ask your coach…" maxLength={2000} ref={inputRef}
+          id="coachInput" rows={1} placeholder="Ask your coach anything" maxLength={2000} ref={inputRef}
           value={engine.draft}
           onChange={(e) => engine.setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); formRef.current?.requestSubmit(); }
           }}
         />
-        <button type="submit" className="primary" id="coachSend" disabled={!!busy}>Send</button>
+        <button type="submit" className="coach-send" id="coachSend" aria-label="Send" title="Send" disabled={!!busy || (!engine.draft.trim() && !photos.length)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5L12 5l6.5 6.5" /></svg>
+        </button>
       </form>
-      <p className="coach-note">AI suggestions, not medical advice. Messages and photos go to an AI model provider; photos are resized and their location data removed first. Don’t share private details.</p>
+      <p className="coach-note">AI can make mistakes, and it isn’t medical advice. Messages and photos go to an AI model provider; photos are resized and their location data removed first. Don’t share private details.</p>
     </div>
   );
 }

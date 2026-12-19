@@ -444,30 +444,69 @@ button.secondary:hover { background: var(--brand-soft); }
 .coach-head > div { flex: 1; min-width: 0; }
 .coach-head h2 { margin: 0; font: 700 17px var(--font-ui); }
 .coach-head p { margin: 0; font-size: 13px; color: var(--muted); }
-.coach-log { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); }
-.coach-msg { max-width: 92%; padding: 9px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+/* Chat, laid out like ChatGPT: coach replies as plain text beside a small mark, your messages
+   in soft bubbles on the right, and one rounded message box that grows as you type. */
+.coach-log { flex: 1; overflow-y: auto; padding: 18px 16px 12px; display: flex; flex-direction: column; gap: 18px; background: var(--bg); }
+.coach-msg { max-width: 85%; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
 .coach-msg p { margin: 0; }
-.coach-msg p + p, .coach-msg p + ul, .coach-msg ul + p { margin-top: 6px; }
-.coach-msg ul { margin: 4px 0 0; padding-left: 18px; }
-.coach-msg.user { align-self: flex-end; background: var(--brand); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
-.coach-msg.coach { align-self: flex-start; background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
-.coach-msg.error { align-self: stretch; max-width: none; background: var(--wet-soft); color: var(--wet); }
-.coach-msg.typing span::after { content: " ⋯"; animation: coach-dots 1.2s steps(4) infinite; }
-@keyframes coach-dots { 0% { opacity: .3; } 50% { opacity: 1; } 100% { opacity: .3; } }
-.coach-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 0; }
+.coach-msg p + p, .coach-msg p + ul, .coach-msg ul + p { margin-top: 10px; }
+.coach-msg ul { margin: 6px 0 0; padding-left: 20px; }
+.coach-msg li + li { margin-top: 4px; }
+.coach-msg.user { align-self: flex-end; background: var(--field); color: var(--ink); padding: 10px 16px; border-radius: 20px; white-space: pre-wrap; }
+.coach-turn { display: flex; gap: 10px; align-items: flex-start; align-self: stretch; }
+.coach-turn .coach-msg.coach { flex: 1; min-width: 0; max-width: none; padding-top: 3px; }
+.coach-mark {
+  flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid var(--line); background: var(--surface); color: var(--brand);
+}
+.coach-mark svg { width: 15px; height: 15px; fill: currentColor; }
+.coach-mark.big { width: 48px; height: 48px; }
+.coach-mark.big svg { width: 24px; height: 24px; }
+.coach-msg.error { align-self: stretch; max-width: none; padding: 10px 14px; border-radius: 12px; background: var(--wet-soft); color: var(--wet); }
+.coach-msg.typing { display: flex; align-items: center; gap: 5px; padding-top: 10px; color: var(--muted); font-size: 13.5px; }
+.coach-msg.typing i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: coach-bounce 1.2s infinite ease-in-out; }
+.coach-msg.typing i:nth-child(2) { animation-delay: .15s; }
+.coach-msg.typing i:nth-child(3) { animation-delay: .3s; }
+.coach-msg.typing span { margin-left: 6px; }
+@keyframes coach-bounce { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .coach-msg.typing i { animation: none; } }
+.coach-welcome { margin: auto 0; display: grid; justify-items: center; text-align: center; gap: 10px; padding: 12px 4px; }
+.coach-welcome h3 { margin: 4px 0 0; font: 700 22px var(--font-ui); text-transform: none; letter-spacing: 0; color: var(--ink); }
+.coach-welcome p { margin: 0; max-width: 34ch; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.coach-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; margin-top: 10px; }
+.coach-starters button {
+  text-align: left; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink); font: 500 13.5px/1.35 var(--font-ui); cursor: pointer;
+}
+.coach-starters button:hover { border-color: var(--brand); }
+.coach-starters button:disabled { opacity: .5; cursor: default; }
+.coach-chips { display: flex; gap: 6px; padding: 8px 14px 0; overflow-x: auto; scrollbar-width: none; }
+.coach-chips .chip { flex: none; }
 .coach-chips[hidden] { display: none; }
 .chip {
   border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px;
   padding: 5px 11px; font: 500 13px var(--font-ui); cursor: pointer;
 }
 .chip:hover { border-color: var(--brand); color: var(--brand); }
-.coach-form { display: flex; gap: 8px; padding: 10px 14px 6px; align-items: flex-end; }
-.coach-form textarea {
-  flex: 1; resize: none; font: inherit; font-size: 14px; color: var(--ink); background: var(--field);
-  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0;
+.coach-form {
+  display: flex; gap: 6px; align-items: flex-end; margin: 10px 12px 6px; padding: 6px;
+  background: var(--field); border: 1px solid var(--line); border-radius: 26px;
 }
-.coach-form button { padding: 9px 16px; }
-.coach-note { margin: 0; padding: 0 14px 10px; font-size: 11.5px; color: var(--muted); }
+.coach-form:focus-within { border-color: var(--muted); }
+.coach-form textarea {
+  flex: 1; resize: none; font: inherit; font-size: 15px; line-height: 1.45; color: var(--ink); background: none;
+  border: 0; outline: none; padding: 8px 4px; min-width: 0; max-height: 200px; overflow-y: auto;
+}
+.coach-form .coach-attach { border-radius: 50%; border: 0; background: none; color: var(--muted); }
+.coach-form .coach-attach:hover { color: var(--ink); background: var(--surface); }
+.coach-send {
+  flex: none; width: 36px; height: 36px; margin: 2px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--ink); color: var(--surface); cursor: pointer;
+}
+.coach-send svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.coach-send:disabled { opacity: .3; cursor: default; }
+.coach-send:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.coach-note { margin: 0; padding: 0 14px 10px; font-size: 11.5px; color: var(--muted); text-align: center; }
 
 .plan-card { align-self: stretch; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--brand); border-radius: 10px; padding: 10px 12px; }
 .plan-head { display: grid; gap: 2px; margin-bottom: 8px; }
@@ -542,6 +581,7 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .auth-user { display: flex; align-items: center; gap: 12px; margin: 10px 0 14px; }
 .auth-user > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .auth-user span { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.auth-user strong { overflow-wrap: anywhere; }
 .auth-status.error { color: var(--brand-deep); }
 .auth-telegram { margin: 14px 0; padding: 12px 0 0; border-top: 1px solid var(--line, rgba(0,0,0,.1)); }
 .auth-telegram h3 { margin: 0 0 4px; font-size: 14px; }
@@ -583,7 +623,9 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .pf-form fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px 12px; margin: 0; background: var(--surface); display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pf-form legend { font: 600 13px var(--font-ui); padding: 0 4px; }
 .pf-form legend small { font-weight: 400; color: var(--muted); }
-.pf-field { display: grid; gap: 3px; min-width: 0; }
+.pf-field { display: grid; gap: 3px; min-width: 0; align-content: start; }
+/* Text boxes and dropdowns the same height (Safari draws dropdowns taller), so side-by-side fields line up. */
+.pf-field input:not([type="checkbox"]):not([type="radio"]), .pf-field select { height: 44px; }
 .pf-field label, .pf-label { font-size: 12.5px; font-weight: 600; }
 .pf-field small { font-size: 11.5px; color: var(--muted); }
 .pf-field input, .pf-field select, .pf-field textarea {
@@ -599,6 +641,21 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .pf-save { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .pf-msg { font-size: 13px; color: var(--muted); }
 @media (max-width: 420px) { .pf-form fieldset { grid-template-columns: 1fr; } }
+/* iPhone Safari: fieldsets grow to their widest child and date boxes keep a native minimum
+   width, so both pushed the profile's boxes past their sections. Keep every box inside. */
+fieldset { min-width: 0; }
+.pf-form fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 420px) { .pf-form fieldset { grid-template-columns: minmax(0, 1fr); } }
+input, select, textarea { max-width: 100%; }
+input[type="date"], input[type="time"] {
+  -webkit-appearance: none; appearance: none; display: block; min-width: 0; min-height: 2.4em; text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+@media (max-width: 760px) {
+  /* 16px text stops iPhone zooming the page when a box is tapped. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { font-size: 16px !important; }
+}
+
 
 /* Upcoming races (RaceList.tsx): a fixed-height scroll list under the race search. */
 .race-list-wrap { display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
@@ -783,6 +840,8 @@ button.small-btn { padding: 4px 11px; font-size: 12.5px; }
 .zw summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .zw details > * + * { margin-top: 6px; }
 .zw-steps { margin: 6px 0 0; padding-left: 20px; }
+.gw-error { font-size: 12.5px; color: var(--brand-deep); align-self: center; }
+.zw-acts { gap: 8px; flex-wrap: wrap; }
 
 /* My profile: indoor/outdoor choices and removing the race */
 .pf-where { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
